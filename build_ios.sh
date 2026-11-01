@@ -8,8 +8,8 @@ SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
 echo "==> Compiling arm64 release binary with SDK: $SDK_PATH"
 swift build -c release --sdk "$SDK_PATH" --triple arm64-apple-ios17.0
 
-APP_NAME="music.app"
-rm -rf "$APP_NAME" Payload music.ipa
+APP_NAME="Music.app"
+rm -rf "$APP_NAME" music.app Payload music.ipa Music.ipa
 mkdir -p "$APP_NAME"
 
 # Locate compiled binary
@@ -72,10 +72,11 @@ echo "==> Packaging into IPA archive..."
 mkdir -p Payload
 cp -r "$APP_NAME" Payload/
 zip -qr music.ipa Payload
+cp music.ipa Music.ipa 2>/dev/null || true
 rm -rf Payload
 
 echo "=========================================="
 echo "==> Build successful!"
 echo "  1. App bundle: $APP_NAME"
-echo "  2. IPA archive: music.ipa"
+echo "  2. IPA archive: music.ipa (and Music.ipa)"
 echo "=========================================="

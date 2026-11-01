@@ -95,6 +95,13 @@ public struct SongListView: View {
     @State private var displayedSongs: [Song]
     @State private var songIndexMap: [String: Int] = [:]
     
+    private var sourceSongs: [Song] {
+        if title == "Tracks" || title == "All Songs" {
+            return storage.songs
+        }
+        return songs
+    }
+    
     public init(
         title: String = "Tracks",
         songs: [Song],
@@ -148,11 +155,12 @@ public struct SongListView: View {
     }
     
     private func updateDisplayedSongs(reSort: Bool = true) {
+        let currentSource = sourceSongs
         let query = nav.searchText.trimmingCharacters(in: .whitespaces)
         
         // In-place metadata update when not re-sorting (e.g. playback lastPlayed/playCount updates)
         if !reSort {
-            let dict = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let dict = Dictionary(currentSource.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             var updated = displayedSongs
             for i in 0..<updated.count {
                 if let newSong = dict[updated[i].id] {
@@ -165,10 +173,10 @@ public struct SongListView: View {
         
         let base: [Song]
         if query.isEmpty {
-            base = songs
+            base = currentSource
         } else {
             let lowerQuery = query.lowercased()
-            base = songs.filter {
+            base = currentSource.filter {
                 $0.title.localizedCaseInsensitiveContains(lowerQuery) ||
                 $0.artist.localizedCaseInsensitiveContains(lowerQuery) ||
                 $0.album.localizedCaseInsensitiveContains(lowerQuery)
@@ -251,9 +259,17 @@ public struct SongListView: View {
         .onReceive(storage.$dataVersion) { _ in
             updateDisplayedSongs(reSort: true)
         }
+        .onReceive(storage.$songs) { _ in
+            if title == "Tracks" || title == "All Songs" {
+                updateDisplayedSongs(reSort: false)
+            }
+        }
         .onAppear {
             currentPlayingSongId = player.currentSong?.id
             isAudioPlaying = (player.status == .playing)
+            if displayedSongs.isEmpty && !sourceSongs.isEmpty {
+                updateDisplayedSongs(reSort: true)
+            }
         }
         #if os(iOS)
         .toolbar {
@@ -375,6 +391,8 @@ public struct SongListView: View {
                                     Text("· \(song.playCount) plays")
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary.opacity(0.8))
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
                                 }
                             }
                         }

@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="./app_icons/icon.png" width="160" alt="music Icon"/>
+  <img src="./app_icons/icon.png" width="160" alt="Music Icon"/>
 
   <br />
 
-  # music for macOS
+  # Music for macOS
 
   _A minimalist, lightweight, and native music player for self-hosted Navidrome._
 

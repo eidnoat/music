@@ -279,6 +279,8 @@ public struct iPhoneMainView: View {
                                     Text("· \(song.playCount) plays")
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary.opacity(0.8))
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
                                 }
                             }
                         }

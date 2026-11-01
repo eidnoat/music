@@ -40,7 +40,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if statusItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
                 if let button = item.button {
-                    button.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "music")
+                    button.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Music")
                     button.target = self
                     button.action = #selector(toggleStatusPopover(_:))
                 }

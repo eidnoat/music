@@ -342,11 +342,24 @@ public struct AlbumDetailView: View {
                         }
                     }
                     
-                    if !song.artist.isEmpty && song.artist.localizedCaseInsensitiveCompare(album.artist) != .orderedSame {
-                        Text(song.artist)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                    let hasGuestArtist = !song.artist.isEmpty && song.artist.localizedCaseInsensitiveCompare(album.artist) != .orderedSame
+                    if hasGuestArtist || song.playCount > 0 {
+                        HStack(spacing: 6) {
+                            if hasGuestArtist {
+                                Text(song.artist)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            
+                            if song.playCount > 0 {
+                                Text(hasGuestArtist ? "· \(song.playCount) plays" : "\(song.playCount) plays")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary.opacity(0.8))
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .layoutPriority(1)
+                            }
+                        }
                     }
                 }
                 

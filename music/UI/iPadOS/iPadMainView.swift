@@ -51,7 +51,7 @@ public struct iPadMainView: View {
                 .listStyle(.sidebar)
                 .tint(Color.appleMusicRed)
                 .accentColor(Color.appleMusicRed)
-                .navigationTitle("music")
+                .navigationTitle("Music")
             } detail: {
                 VStack(spacing: 0) {
                     // Main Content
@@ -79,7 +79,7 @@ public struct iPadMainView: View {
                 }
                 .navigationTitle(selectedItem?.rawValue ?? "Tracks")
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $nav.searchText, prompt: "Search music")
+                .searchable(text: $nav.searchText, prompt: "Search Music")
                 .onSubmit(of: .search) {
                     KeyboardHelper.dismiss()
                 }

@@ -4,7 +4,7 @@ set -e
 echo "==> Compiling music Release binary..."
 swift build -c release
 
-APP_NAME="music.app"
+APP_NAME="Music.app"
 
 echo "==> Assembling $APP_NAME..."
 rm -rf "$APP_NAME"
@@ -34,7 +34,7 @@ codesign --force --deep --sign - \
   --entitlements music/Resources/music.entitlements \
   "$APP_NAME"
 
-# Prepare distribution directory (retaining root music.app bundle structure for CI artifact zip)
+# Prepare distribution directory (retaining root Music.app bundle structure for CI artifact zip)
 DIST_DIR="dist"
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
@@ -42,10 +42,11 @@ ditto "$APP_NAME" "$DIST_DIR/$APP_NAME"
 
 # Generate local zip archive (using ditto to preserve macOS permissions, attributes, and resource forks)
 ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" music.zip
+cp music.zip Music.zip 2>/dev/null || true
 
 echo "=========================================="
 echo "==> Build successful!"
 echo "  1. App bundle: $APP_NAME"
 echo "  2. Output dir: $DIST_DIR/$APP_NAME"
-echo "  3. Zip archive: music.zip"
+echo "  3. Zip archive: music.zip (and Music.zip)"
 echo "=========================================="

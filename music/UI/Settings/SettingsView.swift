@@ -151,9 +151,9 @@ public struct SettingsView: View {
                 
                 // Section: About
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("About music")
+                    Text("About Music")
                         .font(.title3.bold())
-                    Text("Version 0.1.1 · Native macOS Swift")
+                    Text("Version 1.0.1 · Native Swift")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                     Text("A hi-fi music player for self-hosted Navidrome / Subsonic libraries.")
