@@ -88,7 +88,7 @@ public struct MiniPlayerView: View {
                                 .foregroundColor(.orange)
                                 .lineLimit(1)
                         } else {
-                            Text(player.currentSong?.artist ?? "music")
+                            Text(player.currentSong?.artist ?? "Music")
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)

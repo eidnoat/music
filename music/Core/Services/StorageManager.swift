@@ -16,7 +16,13 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
     @Published public var history: [String] = [] // Song IDs ordered by recent play
     @Published public var dataVersion: UUID = UUID()
     
+    private var songsById: [String: Song] = [:]
+    
     public let baseDir: URL
+    
+    private func rebuildSongsById() {
+        self.songsById = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
     
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -47,10 +53,12 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
             return
         }
         self.songs = list
+        rebuildSongsById()
         updateDerivedCollections()
     }
     
     public func updateDerivedCollections() {
+        rebuildSongsById()
         // Invalidate any in-flight async rebuild so a synchronous rebuild always wins.
         derivedRebuildGeneration += 1
         let (albums, artists) = computeDerivedCollections(from: songs)
@@ -65,7 +73,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
         var artistAlbums: [String: Set<String>] = [:]
 
         for song in songsSnapshot {
-            let albumKey = "\(song.album)-\(song.artist)"
+            let effectiveAlbumArtist = (song.albumArtist?.isEmpty == false) ? song.albumArtist! : song.artist
+            let albumKey = "\(song.album)-\(effectiveAlbumArtist)"
             albumDict[albumKey, default: []].append(song)
             artistDict[song.artist, default: []].append(song)
             artistAlbums[song.artist, default: []].insert(song.album)
@@ -146,11 +155,10 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
     }
 
     /// Resolves ids back into the authoritative `[Song]` values, preserving the order of `ids`.
-    /// Only used in detail views and point-in-time actions (not in scroll hot paths).
+    /// Uses cached O(1) dictionary lookups for high performance on large libraries.
     public func songs(withIds ids: [String]) -> [Song] {
         guard !ids.isEmpty else { return [] }
-        let byId = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return ids.compactMap { byId[$0] }
+        return ids.compactMap { songsById[$0] }
     }
     
     public func saveLibrary(immediate: Bool = false) {
@@ -212,6 +220,7 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
             }
         }
         self.songs = Array(dict.values).sorted(by: { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+        rebuildSongsById()
         self.dataVersion = UUID()
         scheduleDerivedCollectionsRebuild()
         saveLibrary()
@@ -220,6 +229,7 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
     public func removeSongs(where predicate: (Song) -> Bool) {
         assert(Thread.isMainThread, "StorageManager must be mutated on the main thread")
         songs.removeAll(where: predicate)
+        rebuildSongsById()
         self.dataVersion = UUID()
         updateDerivedCollections()
         saveLibrary()
@@ -255,6 +265,7 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
         // playing an unknown track must not inject it into the user's library.
         if let idx = songs.firstIndex(where: { $0.id == song.id }) {
             songs[idx].lastPlayed = Date()
+            songsById[song.id] = songs[idx]
         }
         
         let historySnapshot = self.history
@@ -273,15 +284,14 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
             songs[idx].playCount += 1
             songs[idx].lastPlayed = Date()
             let updated = songs[idx]
+            songsById[updated.id] = updated
             self.dataVersion = UUID()
             
             if AudioPlayerEngine.shared.currentSong?.id == updated.id {
-                AudioPlayerEngine.shared.currentSong?.playCount = updated.playCount
-                AudioPlayerEngine.shared.currentSong?.lastPlayed = updated.lastPlayed
+                AudioPlayerEngine.shared.currentSong = updated
             }
             if let qIdx = PlayQueueManager.shared.queue.firstIndex(where: { $0.id == updated.id }) {
-                PlayQueueManager.shared.queue[qIdx].playCount = updated.playCount
-                PlayQueueManager.shared.queue[qIdx].lastPlayed = updated.lastPlayed
+                PlayQueueManager.shared.queue[qIdx] = updated
             }
             
             saveLibrary(immediate: true)

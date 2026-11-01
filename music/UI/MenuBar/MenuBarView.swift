@@ -18,7 +18,7 @@ public struct MenuBarView: View {
                     Text(currentSong?.title ?? "Not Playing")
                         .font(.system(size: 13, weight: .bold))
                         .lineLimit(1)
-                    Text(currentSong?.artist ?? "music")
+                    Text(currentSong?.artist ?? "Music")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .lineLimit(1)

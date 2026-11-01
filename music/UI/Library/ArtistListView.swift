@@ -150,6 +150,11 @@ public struct ArtistDetailView: View {
         storage.artists.first(where: { $0.id == artist.id }) ?? artist
     }
     
+    private var currentSongs: [Song] {
+        let updated = storage.songs(withIds: currentArtist.songIds)
+        return updated.isEmpty ? songs : updated
+    }
+    
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let onBack = onBack {
@@ -174,14 +179,14 @@ public struct ArtistDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(currentArtist.name)
                         .font(.title2.bold())
-                    Text("\(currentArtist.albumCount) albums · \(songs.count) tracks")
+                    Text("\(currentArtist.albumCount) albums · \(currentSongs.count) tracks")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
                 Button {
-                    if !songs.isEmpty {
-                        AudioPlayerEngine.shared.playSong(songs[0], in: songs)
+                    if !currentSongs.isEmpty {
+                        AudioPlayerEngine.shared.playSong(currentSongs[0], in: currentSongs)
                     }
                 } label: {
                     Label("Play All", systemImage: "play.fill")
@@ -194,8 +199,8 @@ public struct ArtistDetailView: View {
             
             Divider()
             
-            SongListView(title: "", songs: songs, allowSorting: false)
-                .id("artist_songs_\(currentArtist.id)_\(songs.count)")
+            SongListView(title: "", songs: currentSongs, allowSorting: false)
+                .id("artist_songs_\(currentArtist.id)_\(currentSongs.count)")
         }
         .navigationTitle(currentArtist.name)
         #if os(iOS)

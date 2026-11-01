@@ -28,7 +28,6 @@ public struct iPadMainView: View {
     
     @State private var selectedItem: iPadSidebarItem? = .tracks
     @State private var isShowingNowPlayingModal = false
-    @State private var showSideBySideLyrics = false
     @State private var nowPlayingPresentationID = 0
     
     public init() {}
@@ -68,13 +67,7 @@ public struct iPadMainView: View {
                             withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
                                 isShowingNowPlayingModal = true
                             }
-                        },
-                        onToggleLyrics: {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                showSideBySideLyrics.toggle()
-                            }
-                        },
-                        isLyricsActive: showSideBySideLyrics
+                        }
                     )
                 }
                 .navigationTitle(selectedItem?.rawValue ?? "Tracks")
@@ -129,8 +122,6 @@ public struct iPadPlayerBar: View {
     @ObservedObject var queue = PlayQueueManager.shared
     
     let onTapNowPlaying: () -> Void
-    let onToggleLyrics: () -> Void
-    let isLyricsActive: Bool
     
     @State private var isScrubbing = false
     @State private var scrubTime: TimeInterval = 0
@@ -296,6 +287,16 @@ public struct iPadPlayerBar: View {
                     iOSQueueSheet()
                         .frame(width: 340, height: 420)
                 }
+                
+                Button {
+                    onTapNowPlaying()
+                } label: {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 16))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Lyrics")
             }
         }
         .padding(.horizontal, 24)

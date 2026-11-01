@@ -34,6 +34,11 @@ public final class PlayQueueManager: ObservableObject {
     
     public func setQueue(_ songs: [Song], startAt index: Int = 0) {
         self.originalQueue = songs
+        if songs.isEmpty {
+            self.queue = []
+            self.currentIndex = -1
+            return
+        }
         if playMode == .shuffle {
             var shuffled = songs
             if index >= 0 && index < songs.count {
@@ -93,6 +98,10 @@ public final class PlayQueueManager: ObservableObject {
     public func remove(at index: Int) {
         guard index >= 0 && index < queue.count else { return }
         queue.remove(at: index)
+        if queue.isEmpty {
+            currentIndex = -1
+            return
+        }
         if index < currentIndex {
             currentIndex -= 1
         } else if index == currentIndex {

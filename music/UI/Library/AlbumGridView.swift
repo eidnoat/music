@@ -114,6 +114,7 @@ public struct AlbumDetailView: View {
     @ObservedObject private var player = AudioPlayerEngine.shared
     @ObservedObject private var queue = PlayQueueManager.shared
     @ObservedObject private var cacheManager = SongCacheManager.shared
+    @ObservedObject private var storage = StorageManager.shared
 
     public init(album: Album, songs: [Song], onBack: @escaping () -> Void = {}) {
         self.album = album
@@ -121,8 +122,13 @@ public struct AlbumDetailView: View {
         self.onBack = onBack
     }
     
+    private var currentSongs: [Song] {
+        let updated = storage.songs(withIds: album.songIds)
+        return updated.isEmpty ? songs : updated
+    }
+    
     private var totalDurationString: String {
-        let total = songs.reduce(0) { $0 + $1.duration }
+        let total = currentSongs.reduce(0) { $0 + $1.duration }
         guard total > 0 else { return "" }
         let mins = Int(total) / 60
         if mins < 60 {
@@ -150,7 +156,7 @@ public struct AlbumDetailView: View {
             
             // 2. Tracks Section
             Section {
-                ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
+                ForEach(Array(currentSongs.enumerated()), id: \.element.id) { index, song in
                     albumSongRow(song: song, index: index)
                 }
             }
@@ -239,7 +245,7 @@ public struct AlbumDetailView: View {
                     if let year = album.year {
                         Text("\(year) ·")
                     }
-                    Text("\(songs.count) tracks")
+                    Text("\(currentSongs.count) tracks")
                     if !totalDurationString.isEmpty {
                         Text("· \(totalDurationString)")
                     }
@@ -250,9 +256,9 @@ public struct AlbumDetailView: View {
                 // Action Buttons: Play & Shuffle
                 HStack(spacing: 14) {
                     Button {
-                        if !songs.isEmpty {
+                        if !currentSongs.isEmpty {
                             queue.isShuffleEnabled = false
-                            player.playSong(songs[0], in: songs)
+                            player.playSong(currentSongs[0], in: currentSongs)
                         }
                     } label: {
                         HStack(spacing: 6) {
@@ -270,10 +276,10 @@ public struct AlbumDetailView: View {
                     .buttonStyle(.plain)
                     
                     Button {
-                        if !songs.isEmpty {
+                        if !currentSongs.isEmpty {
                             queue.isShuffleEnabled = true
-                            let randomSong = songs.randomElement() ?? songs[0]
-                            player.playSong(randomSong, in: songs)
+                            let randomSong = currentSongs.randomElement() ?? currentSongs[0]
+                            player.playSong(randomSong, in: currentSongs)
                         }
                     } label: {
                         HStack(spacing: 6) {
@@ -304,7 +310,7 @@ public struct AlbumDetailView: View {
         let isCached = cacheManager.isSongCached(id: song.id)
         
         return Button {
-            player.playSong(song, in: songs)
+            player.playSong(song, in: currentSongs)
         } label: {
             HStack(spacing: 12) {
                 // 1. Track Number or Playing Waveform

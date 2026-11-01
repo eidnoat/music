@@ -260,10 +260,12 @@ public struct PlaybackProgressBar: View {
     
     public var body: some View {
         GeometryReader { geo in
-            let total = max(duration, 1)
-            let activeTime = isDragging ? dragPosition : currentTime
+            let total = max(duration > 0 && !duration.isNaN ? duration : 1, 1)
+            let rawTime = isDragging ? dragPosition : currentTime
+            let activeTime = rawTime.isNaN || rawTime.isInfinite ? 0 : rawTime
             let progress = min(max(activeTime / total, 0), 1)
             let width = geo.size.width
+            let safeWidth = width.isNaN || width.isInfinite ? 0 : max(width, 0)
             
             ZStack(alignment: .leading) {
                 // Background Track
@@ -274,7 +276,7 @@ public struct PlaybackProgressBar: View {
                 // Played Progress Bar
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Color.appleMusicRed)
-                    .frame(width: max(width * CGFloat(progress), 0), height: isHovering || isDragging ? 5 : 3.5)
+                    .frame(width: max(safeWidth * CGFloat(progress), 0), height: isHovering || isDragging ? 5 : 3.5)
                 
                 // Scrub Knob
                 if isHovering || isDragging {
@@ -282,7 +284,7 @@ public struct PlaybackProgressBar: View {
                         .fill(Color.white)
                         .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
                         .frame(width: 11, height: 11)
-                        .offset(x: min(max(width * CGFloat(progress) - 5.5, 0), max(width - 11, 0)))
+                        .offset(x: min(max(safeWidth * CGFloat(progress) - 5.5, 0), max(safeWidth - 11, 0)))
                 }
             }
             .frame(maxHeight: .infinity, alignment: .center)
@@ -294,11 +296,11 @@ public struct PlaybackProgressBar: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         isDragging = true
-                        let pct = min(max(value.location.x / max(width, 1), 0), 1)
+                        let pct = min(max(value.location.x / max(safeWidth, 1), 0), 1)
                         dragPosition = pct * total
                     }
                     .onEnded { value in
-                        let pct = min(max(value.location.x / max(width, 1), 0), 1)
+                        let pct = min(max(value.location.x / max(safeWidth, 1), 0), 1)
                         let target = pct * total
                         isDragging = false
                         dragPosition = target

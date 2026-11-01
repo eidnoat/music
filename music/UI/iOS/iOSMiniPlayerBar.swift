@@ -82,16 +82,18 @@ public struct iOSMiniPlayerBar: View {
                 .padding(.bottom, progress.duration > 0 ? 6 : 8)
                 
                 // Elegant bottom playback progress bar in Apple Music Red
-                if progress.duration > 0 {
+                if progress.duration > 0 && !progress.duration.isNaN && !progress.currentTime.isNaN {
                     let ratio = min(max(progress.currentTime / progress.duration, 0), 1)
                     GeometryReader { geo in
+                        let w = geo.size.width
+                        let safeWidth = w.isNaN || w.isInfinite ? 0 : max(w, 0)
                         ZStack(alignment: .leading) {
                             Capsule()
                                 .fill(Color.secondary.opacity(0.15))
                                 .frame(height: 2.5)
                             Capsule()
                                 .fill(Color.appleMusicRed)
-                                .frame(width: geo.size.width * CGFloat(ratio), height: 2.5)
+                                .frame(width: safeWidth * CGFloat(ratio), height: 2.5)
                         }
                     }
                     .frame(height: 2.5)

@@ -31,10 +31,12 @@ public struct CompactSlider<V: BinaryFloatingPoint>: View {
             let lower = Double(range.lowerBound)
             let upper = Double(range.upperBound)
             let totalRange = max(upper - lower, 0.0001)
-            let currentVal = Double(value)
+            let rawVal = Double(value)
+            let currentVal = rawVal.isNaN || rawVal.isInfinite ? lower : rawVal
             let progress = min(max((currentVal - lower) / totalRange, 0), 1)
             let width = geo.size.width
-            let knobX = width * CGFloat(progress)
+            let safeWidth = width.isNaN || width.isInfinite ? 0 : max(width, 0)
+            let knobX = safeWidth * CGFloat(progress)
             
             ZStack(alignment: .leading) {
                 // Background Track
@@ -52,7 +54,7 @@ public struct CompactSlider<V: BinaryFloatingPoint>: View {
                     .fill(Color.white)
                     .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
                     .frame(width: thumbSize, height: thumbSize)
-                    .offset(x: min(max(knobX - thumbSize / 2, 0), max(width - thumbSize, 0)))
+                    .offset(x: min(max(knobX - thumbSize / 2, 0), max(safeWidth - thumbSize, 0)))
             }
             .frame(maxHeight: .infinity, alignment: .center)
             .contentShape(Rectangle())
@@ -63,11 +65,11 @@ public struct CompactSlider<V: BinaryFloatingPoint>: View {
                             isDragging = true
                             onEditingChanged?(true)
                         }
-                        let pct = min(max(gesture.location.x / max(width, 1), 0), 1)
+                        let pct = min(max(gesture.location.x / max(safeWidth, 1), 0), 1)
                         value = V(lower + Double(pct) * totalRange)
                     }
                     .onEnded { gesture in
-                        let pct = min(max(gesture.location.x / max(width, 1), 0), 1)
+                        let pct = min(max(gesture.location.x / max(safeWidth, 1), 0), 1)
                         value = V(lower + Double(pct) * totalRange)
                         isDragging = false
                         onEditingChanged?(false)

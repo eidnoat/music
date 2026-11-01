@@ -102,7 +102,7 @@ public struct MainView: View {
             }
             .searchable(text: $nav.searchText, placement: .toolbar, prompt: "Search songs, artists, or albums")
         }
-        .navigationTitle("music")
+        .navigationTitle("Music")
         .tint(Color.appleMusicRed)
         .accentColor(Color.appleMusicRed)
         .preferredColorScheme(themeManager.effectiveColorScheme)

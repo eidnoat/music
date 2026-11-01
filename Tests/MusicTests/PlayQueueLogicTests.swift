@@ -108,4 +108,26 @@ final class PlayQueueLogicTests: XCTestCase {
         
         queueManager.playMode = .sequence
     }
+    
+    func testClearQueueResetsCurrentIndex() {
+        let queueManager = PlayQueueManager.shared
+        let song1 = Song(id: "1", title: "Song 1", artist: "Artist 1", album: "Album 1")
+        let song2 = Song(id: "2", title: "Song 2", artist: "Artist 2", album: "Album 2")
+        
+        queueManager.setQueue([song1, song2], startAt: 0)
+        XCTAssertEqual(queueManager.currentIndex, 0)
+        XCTAssertEqual(queueManager.queue.count, 2)
+        
+        queueManager.clear()
+        XCTAssertEqual(queueManager.currentIndex, -1)
+        XCTAssertTrue(queueManager.queue.isEmpty)
+        XCTAssertNil(queueManager.currentSong)
+        
+        // Appending to an emptied queue should properly activate index 0
+        queueManager.append(song1)
+        XCTAssertEqual(queueManager.currentIndex, 0)
+        XCTAssertEqual(queueManager.currentSong?.id, "1")
+        
+        queueManager.clear()
+    }
 }
