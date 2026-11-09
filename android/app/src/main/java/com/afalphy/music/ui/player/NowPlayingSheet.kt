@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -161,7 +162,8 @@ fun NowPlayingSheet(
                         size = 320.dp,
                         cornerRadius = 16.dp,
                         modifier = Modifier
-                            .fillMaxWidth(0.9f)
+                            .sizeIn(maxWidth = 320.dp, maxHeight = 320.dp)
+                            .fillMaxWidth(0.85f)
                             .aspectRatio(1f)
                             .shadow(elevation = 16.dp, shape = RoundedCornerShape(16.dp))
                     )
