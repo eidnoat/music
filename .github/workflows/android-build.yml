@@ -28,12 +28,13 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
       - name: Run Unit Tests
         run: |
           cd android
-          chmod +x ./gradlew
-          ./gradlew test
+          gradle test
 
       - name: Build and Package Android APK
         run: |
