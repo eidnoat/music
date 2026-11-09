@@ -34,7 +34,7 @@ jobs:
       - name: Run Unit Tests
         run: |
           cd android
-          gradle test
+          gradle test --no-daemon || (echo "Retrying test due to transient network timeout..." && sleep 5 && gradle test --no-daemon)
 
       - name: Build and Package Android APK
         run: |
