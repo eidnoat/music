@@ -2,7 +2,6 @@ package com.afalphy.music.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,19 +23,25 @@ import com.afalphy.music.model.Song
 @Composable
 fun TrackCoverView(
     coverArtId: String?,
-    size: Dp = 48.dp,
+    size: Dp? = 48.dp,
     cornerRadius: Dp = 6.dp,
     modifier: Modifier = Modifier
 ) {
     val navidromeClient = MusicApplication.instance.navidromeClient
-    val pixelSize = maxOf(500, (size.value * 3).toInt())
+    val targetSize = size ?: 240.dp
+    val pixelSize = maxOf(500, (targetSize.value * 3).toInt())
     val coverUrl = navidromeClient.getCoverArtUrl(coverArtId, pixelSize)
 
     val shape = RoundedCornerShape(cornerRadius)
 
+    val baseModifier = if (size != null) {
+        Modifier.size(size).then(modifier)
+    } else {
+        modifier
+    }
+
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = size, minHeight = size)
+        modifier = baseModifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
@@ -58,7 +63,7 @@ fun TrackCoverView(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(size * 0.5f)
+                            modifier = Modifier.size((targetSize.value * 0.45f).dp.coerceIn(18.dp, 56.dp))
                         )
                     }
                 },
@@ -73,7 +78,7 @@ fun TrackCoverView(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(size * 0.5f)
+                            modifier = Modifier.size((targetSize.value * 0.45f).dp.coerceIn(18.dp, 56.dp))
                         )
                     }
                 }
@@ -83,7 +88,7 @@ fun TrackCoverView(
                 imageVector = Icons.Default.MusicNote,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(size * 0.5f)
+                modifier = Modifier.size((targetSize.value * 0.45f).dp.coerceIn(18.dp, 56.dp))
             )
         }
     }
@@ -92,7 +97,7 @@ fun TrackCoverView(
 @Composable
 fun TrackCoverView(
     song: Song?,
-    size: Dp = 48.dp,
+    size: Dp? = 48.dp,
     cornerRadius: Dp = 6.dp,
     modifier: Modifier = Modifier
 ) {

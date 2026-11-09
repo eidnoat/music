@@ -168,7 +168,7 @@ fun NowPlayingSheet(
                 } else {
                     TrackCoverView(
                         song = song,
-                        size = 320.dp,
+                        size = null,
                         cornerRadius = 16.dp,
                         modifier = Modifier
                             .scale(coverScale)

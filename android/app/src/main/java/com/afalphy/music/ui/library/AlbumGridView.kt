@@ -63,7 +63,7 @@ fun AlbumGridView(
                 ) {
                     TrackCoverView(
                         coverArtId = album.coverArtId,
-                        size = 180.dp,
+                        size = null,
                         cornerRadius = 10.dp,
                         modifier = Modifier
                             .fillMaxWidth()
