@@ -2,6 +2,8 @@ package com.afalphy.music.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,12 +29,15 @@ fun TrackCoverView(
     modifier: Modifier = Modifier
 ) {
     val navidromeClient = MusicApplication.instance.navidromeClient
-    val coverUrl = navidromeClient.getCoverArtUrl(coverArtId, (size.value * 3).toInt())
+    val pixelSize = maxOf(500, (size.value * 3).toInt())
+    val coverUrl = navidromeClient.getCoverArtUrl(coverArtId, pixelSize)
+
+    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
+            .defaultMinSize(minWidth = size, minHeight = size)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
@@ -41,11 +46,11 @@ fun TrackCoverView(
                 model = coverUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(size),
+                modifier = Modifier.fillMaxSize(),
                 loading = {
                     Box(
                         modifier = Modifier
-                            .size(size)
+                            .fillMaxSize()
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
@@ -60,7 +65,7 @@ fun TrackCoverView(
                 error = {
                     Box(
                         modifier = Modifier
-                            .size(size)
+                            .fillMaxSize()
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {

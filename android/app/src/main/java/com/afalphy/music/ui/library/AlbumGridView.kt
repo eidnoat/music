@@ -68,8 +68,7 @@ fun AlbumGridView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(10.dp))
-                            .clip(RoundedCornerShape(10.dp))
+                            .shadow(elevation = 4.dp, shape = RoundedCornerShape(10.dp))
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
