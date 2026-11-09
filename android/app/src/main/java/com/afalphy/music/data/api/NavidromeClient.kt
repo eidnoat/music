@@ -103,6 +103,7 @@ class NavidromeClient(
         val path = dict.optString("path").takeIf { it.isNotEmpty() }
         val bitRate = if (dict.has("bitRate")) dict.optInt("bitRate") else null
         val playCount = dict.optInt("playCount", 0)
+        val artistId = dict.optString("artistId").takeIf { it.isNotEmpty() }
 
         val rawDate = when {
             dict.has("created") -> dict.opt("created")
@@ -129,7 +130,8 @@ class NavidromeClient(
             path = path,
             bitRate = bitRate,
             playCount = playCount,
-            dateAdded = dateAdded
+            dateAdded = dateAdded,
+            artistId = artistId
         )
     }
 
@@ -225,6 +227,107 @@ class NavidromeClient(
         return httpUrlBuilder.build().toString()
     }
 
+    suspend fun getArtists(): Result<List<NavidromeArtist>> = runCatching {
+        val resp = request("/rest/getArtists.view")
+        val artistsObj = resp.optJSONObject("artists") ?: return@runCatching emptyList()
+        val list = mutableListOf<NavidromeArtist>()
+
+        fun parseArtistObj(artObj: JSONObject) {
+            val id = artObj.optString("id")
+            val name = artObj.optString("name")
+            val coverArt = artObj.optString("coverArt").takeIf { it.isNotEmpty() }
+            val artistImageUrl = artObj.optString("artistImageUrl").takeIf { it.isNotEmpty() }
+            val albumCount = artObj.optInt("albumCount", 0)
+            if (id.isNotEmpty() || name.isNotEmpty()) {
+                list.add(
+                    NavidromeArtist(
+                        id = id,
+                        name = name,
+                        coverArt = coverArt,
+                        artistImageUrl = artistImageUrl,
+                        albumCount = albumCount
+                    )
+                )
+            }
+        }
+
+        val indexArray = artistsObj.optJSONArray("index")
+        if (indexArray != null) {
+            for (i in 0 until indexArray.length()) {
+                val idxObj = indexArray.optJSONObject(i) ?: continue
+                val artArray = idxObj.optJSONArray("artist")
+                if (artArray != null) {
+                    for (j in 0 until artArray.length()) {
+                        val artObj = artArray.optJSONObject(j) ?: continue
+                        parseArtistObj(artObj)
+                    }
+                } else {
+                    val singleArt = idxObj.optJSONObject("artist")
+                    if (singleArt != null) {
+                        parseArtistObj(singleArt)
+                    }
+                }
+            }
+        } else {
+            val artArray = artistsObj.optJSONArray("artist")
+            if (artArray != null) {
+                for (i in 0 until artArray.length()) {
+                    val artObj = artArray.optJSONObject(i) ?: continue
+                    parseArtistObj(artObj)
+                }
+            } else {
+                val singleArt = artistsObj.optJSONObject("artist")
+                if (singleArt != null) {
+                    parseArtistObj(singleArt)
+                }
+            }
+        }
+        list
+    }
+
+    fun getArtistImageUrl(
+        artistImageUrl: String?,
+        coverArtId: String?,
+        artistId: String?,
+        size: Int? = 500
+    ): String? {
+        if (!artistImageUrl.isNullOrEmpty()) {
+            if (artistImageUrl.startsWith("http://") || artistImageUrl.startsWith("https://")) {
+                val baseUrl = cleanBaseUrl()
+                if (baseUrl.isNotEmpty() && artistImageUrl.startsWith(baseUrl) && !artistImageUrl.contains("u=")) {
+                    val httpUrlBuilder = artistImageUrl.toHttpUrlOrNull()?.newBuilder()
+                    if (httpUrlBuilder != null) {
+                        buildAuthParams().forEach { (k, v) -> httpUrlBuilder.addQueryParameter(k, v) }
+                        return httpUrlBuilder.build().toString()
+                    }
+                }
+                return artistImageUrl
+            } else if (artistImageUrl.startsWith("/")) {
+                val baseUrl = cleanBaseUrl()
+                if (baseUrl.isNotEmpty()) {
+                    val fullUrl = "$baseUrl$artistImageUrl"
+                    val httpUrlBuilder = fullUrl.toHttpUrlOrNull()?.newBuilder()
+                    if (httpUrlBuilder != null) {
+                        if (!fullUrl.contains("u=")) {
+                            buildAuthParams().forEach { (k, v) -> httpUrlBuilder.addQueryParameter(k, v) }
+                        }
+                        return httpUrlBuilder.build().toString()
+                    }
+                }
+            }
+        }
+
+        if (!coverArtId.isNullOrEmpty()) {
+            return getCoverArtUrl(coverArtId, size)
+        }
+
+        if (!artistId.isNullOrEmpty()) {
+            return getCoverArtUrl(artistId, size)
+        }
+
+        return null
+    }
+
     fun getStreamUrl(songId: String): String? {
         if (songId.isEmpty() || config.serverUrl.isEmpty()) return null
         val baseUrl = cleanBaseUrl()
@@ -294,3 +397,11 @@ class NavidromeClient(
         Unit
     }
 }
+
+data class NavidromeArtist(
+    val id: String,
+    val name: String,
+    val coverArt: String? = null,
+    val artistImageUrl: String? = null,
+    val albumCount: Int = 0
+)

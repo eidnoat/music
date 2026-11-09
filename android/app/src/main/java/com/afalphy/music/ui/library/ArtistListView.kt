@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.afalphy.music.model.Artist
+import com.afalphy.music.ui.components.ArtistAvatarView
 
 @Composable
 fun ArtistListView(
@@ -63,20 +64,10 @@ fun ArtistListView(
                             .padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
+                        ArtistAvatarView(
+                            artist = artist,
+                            size = 46.dp
+                        )
 
                         Spacer(modifier = Modifier.width(14.dp))
 

@@ -50,7 +50,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,10 +71,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.afalphy.music.MusicApplication
+import com.afalphy.music.data.api.NavidromeArtist
 import com.afalphy.music.model.Album
 import com.afalphy.music.model.Artist
 import com.afalphy.music.model.Song
 import com.afalphy.music.model.SongSortOption
+import com.afalphy.music.ui.components.ArtistDetailHeader
 import com.afalphy.music.ui.components.TrackCoverView
 import com.afalphy.music.ui.library.AlbumGridView
 import com.afalphy.music.ui.library.ArtistListView
@@ -106,6 +110,17 @@ fun TabletMainView(
     var showSortMenu by remember { mutableStateOf(false) }
 
     var isShowingNowPlayingModal by remember { mutableStateOf(false) }
+
+    var serverArtists by remember { mutableStateOf<Map<String, NavidromeArtist>>(emptyMap()) }
+
+    LaunchedEffect(Unit) {
+        if (app.navidromeClient.config.hasValidCredentials) {
+            val result = app.navidromeClient.getArtists()
+            if (result.isSuccess) {
+                serverArtists = result.getOrThrow().associateBy { it.name.lowercase() }
+            }
+        }
+    }
 
     val filteredSongs = remember(allSongs, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -142,13 +157,23 @@ fun TabletMainView(
         }.sortedBy { it.name.lowercase() }
     }
 
-    val artists = remember(filteredSongs) {
+    val artists = remember(filteredSongs, serverArtists) {
         filteredSongs.groupBy { it.artist }.map { (artistName, songList) ->
             val albumCount = songList.map { it.album }.distinct().size
+            val sArtist = serverArtists[artistName.lowercase()]
+            val artistId = sArtist?.id ?: songList.firstOrNull { !it.artistId.isNullOrEmpty() }?.artistId
+            val coverArtId = sArtist?.coverArt ?: artistId
+            val artistImageUrl = sArtist?.artistImageUrl
+            val fallbackCover = songList.firstOrNull { !it.coverArt.isNullOrEmpty() }?.coverArt
+
             Artist(
+                id = artistId,
                 name = artistName,
-                albumCount = albumCount,
-                songCount = songList.size
+                albumCount = if (sArtist != null && sArtist.albumCount > 0) sArtist.albumCount else albumCount,
+                songCount = songList.size,
+                coverArtId = coverArtId,
+                artistImageUrl = artistImageUrl,
+                fallbackCoverArtId = fallbackCover
             )
         }.sortedBy { it.name.lowercase() }
     }
@@ -428,10 +453,26 @@ fun TabletMainView(
                     )
                 } else if (selectedArtist != null) {
                     val artistSongs = allSongs.filter { it.artist == selectedArtist!!.name }
-                    SongListView(
-                        songs = artistSongs,
-                        onSongClick = { song -> player.playSong(song, artistSongs) }
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        ArtistDetailHeader(
+                            artist = selectedArtist!!,
+                            songCount = artistSongs.size,
+                            onPlayAll = {
+                                if (artistSongs.isNotEmpty()) {
+                                    player.playSong(artistSongs.first(), artistSongs)
+                                }
+                            }
+                        )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                        SongListView(
+                            songs = artistSongs,
+                            onSongClick = { song -> player.playSong(song, artistSongs) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 } else {
                     when (selectedItem) {
                         0 -> SongListView(
