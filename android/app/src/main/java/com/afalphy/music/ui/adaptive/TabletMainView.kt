@@ -152,15 +152,22 @@ fun TabletMainView(
         NavigationRail(
             containerColor = MaterialTheme.colorScheme.surface,
             header = {
-                Text(
-                    text = "Music",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = AppleMusicRed,
-                    modifier = Modifier.padding(vertical = 16.dp)
-                )
+                Column(
+                    modifier = Modifier.statusBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Music",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = AppleMusicRed,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
+                    )
+                }
             },
-            modifier = Modifier.fillMaxHeight()
+            modifier = Modifier
+                .fillMaxHeight()
+                .navigationBarsPadding()
         ) {
             NavigationRailItem(
                 selected = selectedItem == 0,
@@ -380,7 +387,8 @@ fun TabletMainView(
 
             // Pinned Wide Player Bar
             TabletPlayerBar(
-                onExpandNowPlaying = { isShowingNowPlayingModal = true }
+                onExpandNowPlaying = { isShowingNowPlayingModal = true },
+                modifier = Modifier.navigationBarsPadding()
             )
         }
     }
