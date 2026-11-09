@@ -10,13 +10,16 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.afalphy.music.MusicApplication
 import com.afalphy.music.model.Song
 
@@ -30,7 +33,25 @@ fun TrackCoverView(
     val navidromeClient = MusicApplication.instance.navidromeClient
     val targetSize = size ?: 240.dp
     val pixelSize = maxOf(500, (targetSize.value * 3).toInt())
-    val coverUrl = navidromeClient.getCoverArtUrl(coverArtId, pixelSize)
+    val coverUrl = remember(coverArtId, pixelSize) {
+        navidromeClient.getCoverArtUrl(coverArtId, pixelSize)
+    }
+
+    val context = LocalContext.current
+    val imageRequest = remember(coverUrl, coverArtId) {
+        if (coverUrl.isNullOrEmpty()) null else {
+            ImageRequest.Builder(context)
+                .data(coverUrl)
+                .apply {
+                    if (!coverArtId.isNullOrEmpty()) {
+                        memoryCacheKey("cover_$coverArtId")
+                        diskCacheKey("cover_$coverArtId")
+                    }
+                }
+                .crossfade(150)
+                .build()
+        }
+    }
 
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -46,9 +67,9 @@ fun TrackCoverView(
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
-        if (!coverUrl.isNullOrEmpty()) {
+        if (imageRequest != null) {
             SubcomposeAsyncImage(
-                model = coverUrl,
+                model = imageRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

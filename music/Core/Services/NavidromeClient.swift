@@ -70,6 +70,7 @@ public final class NavidromeClient: ObservableObject {
     private let configKey = "music.navidrome.config"
     @Published public var config: NavidromeConfig {
         didSet {
+            cachedAuthParams = nil
             saveConfig()
         }
     }
@@ -77,6 +78,7 @@ public final class NavidromeClient: ObservableObject {
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = false
     
+    private var cachedAuthParams: [String: String]?
     private let session: URLSession
     
     private init() {
@@ -127,12 +129,15 @@ public final class NavidromeClient: ObservableObject {
     // MARK: - Subsonic Auth & Params
     
     private func buildAuthParams() -> [String: String] {
+        if let cached = cachedAuthParams {
+            return cached
+        }
         let salt = UUID().uuidString.prefix(8).lowercased()
         let combined = "\(config.password)\(salt)"
         let digest = Insecure.MD5.hash(data: Data(combined.utf8))
         let token = digest.map { String(format: "%02hhx", $0) }.joined()
         
-        return [
+        let params = [
             "u": config.username,
             "t": token,
             "s": String(salt),
@@ -140,6 +145,8 @@ public final class NavidromeClient: ObservableObject {
             "c": "musicMac",
             "f": "json"
         ]
+        cachedAuthParams = params
+        return params
     }
     
     public var hasValidCredentials: Bool {

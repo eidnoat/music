@@ -13,8 +13,17 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class NavidromeClient(
-    var config: NavidromeConfig = NavidromeConfig()
+    config: NavidromeConfig = NavidromeConfig()
 ) {
+    var config: NavidromeConfig = config
+        set(value) {
+            field = value
+            cachedAuthParams = null
+        }
+
+    @Volatile
+    private var cachedAuthParams: Map<String, String>? = null
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -27,10 +36,13 @@ class NavidromeClient(
     }
 
     fun buildAuthParams(): Map<String, String> {
+        val current = cachedAuthParams
+        if (current != null) return current
+
         val salt = UUID.randomUUID().toString().take(8).lowercase()
         val combined = "${config.password}$salt"
         val token = md5Hex(combined)
-        return mapOf(
+        val params = mapOf(
             "u" to config.username,
             "t" to token,
             "s" to salt,
@@ -38,6 +50,8 @@ class NavidromeClient(
             "c" to "musicAndroid",
             "f" to "json"
         )
+        cachedAuthParams = params
+        return params
     }
 
     private fun cleanBaseUrl(): String {
