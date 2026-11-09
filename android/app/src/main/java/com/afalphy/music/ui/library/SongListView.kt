@@ -1,0 +1,164 @@
+package com.afalphy.music.ui.library
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.afalphy.music.MusicApplication
+import com.afalphy.music.model.PlaybackStatus
+import com.afalphy.music.model.Song
+import com.afalphy.music.ui.components.DownloadProgressRing
+import com.afalphy.music.ui.components.TrackCoverView
+import com.afalphy.music.ui.theme.AppleMusicRed
+
+@Composable
+fun SongListView(
+    songs: List<Song>,
+    onSongClick: (Song) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val player = MusicApplication.instance.playerController
+    val cacheManager = MusicApplication.instance.cacheManager
+
+    val currentSong by player.currentSong.collectAsState()
+    val status by player.playbackStatus.collectAsState()
+    val cachedIds by cacheManager.cachedSongIds.collectAsState()
+    val downloadingIds by cacheManager.downloadingIds.collectAsState()
+    val downloadProgress by cacheManager.downloadProgress.collectAsState()
+
+    if (songs.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "No songs found",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier.fillMaxSize()
+        ) {
+            itemsIndexed(
+                items = songs,
+                key = { _, song -> song.id }
+            ) { _, song ->
+                val isCurrent = currentSong?.id == song.id
+                val isPlaying = isCurrent && status == PlaybackStatus.PLAYING
+                val isCached = cachedIds.contains(song.id)
+                val isDownloading = downloadingIds.contains(song.id)
+                val progress = downloadProgress[song.id]
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSongClick(song) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackCoverView(
+                        song = song,
+                        size = 46.dp,
+                        cornerRadius = 6.dp
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp
+                            ),
+                            color = if (isCurrent) AppleMusicRed else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = "${song.artist} • ${song.album}",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Download / Cache status indicator
+                    if (isDownloading) {
+                        DownloadProgressRing(
+                            progress = progress,
+                            size = 16.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else if (isCached) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Downloaded",
+                            tint = AppleMusicRed.copy(alpha = 0.8f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    // Playing indicator or Duration
+                    if (isPlaying) {
+                        Icon(
+                            imageVector = Icons.Default.VolumeUp,
+                            contentDescription = "Playing",
+                            tint = AppleMusicRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Text(
+                            text = formatDuration(song.duration),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun formatDuration(seconds: Double): String {
+    val totalSecs = seconds.toInt()
+    val mins = totalSecs / 60
+    val secs = totalSecs % 60
+    return String.format("%d:%02d", mins, secs)
+}

@@ -1,0 +1,347 @@
+package com.afalphy.music.ui.adaptive
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Square
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.afalphy.music.MusicApplication
+import com.afalphy.music.model.Album
+import com.afalphy.music.model.Artist
+import com.afalphy.music.model.Song
+import com.afalphy.music.ui.components.TrackCoverView
+import com.afalphy.music.ui.library.AlbumGridView
+import com.afalphy.music.ui.library.ArtistListView
+import com.afalphy.music.ui.library.SongListView
+import com.afalphy.music.ui.player.NowPlayingSheet
+import com.afalphy.music.ui.player.SyncedLyricsView
+import com.afalphy.music.ui.player.TabletPlayerBar
+import com.afalphy.music.ui.settings.SettingsView
+import com.afalphy.music.ui.theme.AppleMusicRed
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TabletMainView(
+    modifier: Modifier = Modifier
+) {
+    val app = MusicApplication.instance
+    val player = app.playerController
+    val database = app.database
+
+    val songsFromDb by database.songDao().getAllSongs().collectAsState(initial = emptyList())
+    val allSongs = remember(songsFromDb) { songsFromDb.map { it.toSong() } }
+
+    var selectedItem by remember { mutableIntStateOf(0) } // 0: Tracks, 1: Albums, 2: Artists, 3: Settings
+    var searchQuery by remember { mutableStateOf("") }
+
+    var selectedAlbum by remember { mutableStateOf<Album?>(null) }
+    var selectedArtist by remember { mutableStateOf<Artist?>(null) }
+
+    var isShowingNowPlayingModal by remember { mutableStateOf(false) }
+
+    val filteredSongs = remember(allSongs, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) allSongs
+        else allSongs.filter {
+            it.title.lowercase().contains(q) ||
+            it.artist.lowercase().contains(q) ||
+            it.album.lowercase().contains(q)
+        }
+    }
+
+    val albums = remember(filteredSongs) {
+        filteredSongs.groupBy { it.album to it.artist }.map { (key, songList) ->
+            Album(
+                name = key.first,
+                artist = key.second,
+                songCount = songList.size,
+                duration = songList.sumOf { it.duration },
+                coverArtId = songList.firstOrNull { it.coverArt != null }?.coverArt,
+                year = songList.mapNotNull { it.year }.firstOrNull()
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    val artists = remember(filteredSongs) {
+        filteredSongs.groupBy { it.artist }.map { (artistName, songList) ->
+            val albumCount = songList.map { it.album }.distinct().size
+            Artist(
+                name = artistName,
+                albumCount = albumCount,
+                songCount = songList.size
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    Row(modifier = modifier.fillMaxSize()) {
+        // Navigation Rail on Left
+        NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surface,
+            header = {
+                Text(
+                    text = "Music",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = AppleMusicRed,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            },
+            modifier = Modifier.fillMaxHeight()
+        ) {
+            NavigationRailItem(
+                selected = selectedItem == 0,
+                onClick = {
+                    selectedItem = 0
+                    selectedAlbum = null
+                    selectedArtist = null
+                },
+                icon = { Icon(Icons.Default.MusicNote, contentDescription = "Tracks") },
+                label = { Text("Tracks") },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = AppleMusicRed,
+                    selectedTextColor = AppleMusicRed,
+                    indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                )
+            )
+
+            NavigationRailItem(
+                selected = selectedItem == 1,
+                onClick = {
+                    selectedItem = 1
+                    selectedAlbum = null
+                    selectedArtist = null
+                },
+                icon = { Icon(Icons.Default.Square, contentDescription = "Albums") },
+                label = { Text("Albums") },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = AppleMusicRed,
+                    selectedTextColor = AppleMusicRed,
+                    indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                )
+            )
+
+            NavigationRailItem(
+                selected = selectedItem == 2,
+                onClick = {
+                    selectedItem = 2
+                    selectedAlbum = null
+                    selectedArtist = null
+                },
+                icon = { Icon(Icons.Default.Person, contentDescription = "Artists") },
+                label = { Text("Artists") },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = AppleMusicRed,
+                    selectedTextColor = AppleMusicRed,
+                    indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                )
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            NavigationRailItem(
+                selected = selectedItem == 3,
+                onClick = { selectedItem = 3 },
+                icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                label = { Text("Settings") },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = AppleMusicRed,
+                    selectedTextColor = AppleMusicRed,
+                    indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                )
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Center / Main Content + Wide Bottom Player Bar
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
+            // Top App Bar with Search
+            TopAppBar(
+                title = {
+                    if (selectedAlbum != null) {
+                        Text(selectedAlbum!!.name, fontWeight = FontWeight.Bold)
+                    } else if (selectedArtist != null) {
+                        Text(selectedArtist!!.name, fontWeight = FontWeight.Bold)
+                    } else {
+                        val title = when (selectedItem) {
+                            0 -> "Tracks"
+                            1 -> "Albums"
+                            2 -> "Artists"
+                            else -> "Settings"
+                        }
+                        Text(title, fontWeight = FontWeight.Bold)
+                    }
+                },
+                navigationIcon = {
+                    if (selectedAlbum != null || selectedArtist != null) {
+                        IconButton(onClick = {
+                            selectedAlbum = null
+                            selectedArtist = null
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (selectedItem != 3 && selectedAlbum == null && selectedArtist == null) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search Library", fontSize = 13.sp) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .width(280.dp)
+                                .height(50.dp)
+                                .padding(end = 16.dp)
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+
+            // Main Content Area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (selectedAlbum != null) {
+                    val albumSongs = allSongs.filter { it.album == selectedAlbum!!.name && it.artist == selectedAlbum!!.artist }
+                    SongListView(
+                        songs = albumSongs,
+                        onSongClick = { song -> player.playSong(song, albumSongs) }
+                    )
+                } else if (selectedArtist != null) {
+                    val artistSongs = allSongs.filter { it.artist == selectedArtist!!.name }
+                    SongListView(
+                        songs = artistSongs,
+                        onSongClick = { song -> player.playSong(song, artistSongs) }
+                    )
+                } else {
+                    when (selectedItem) {
+                        0 -> SongListView(
+                            songs = filteredSongs,
+                            onSongClick = { song -> player.playSong(song, filteredSongs) }
+                        )
+                        1 -> AlbumGridView(
+                            albums = albums,
+                            onAlbumClick = { album -> selectedAlbum = album },
+                            minColumnWidth = 180
+                        )
+                        2 -> ArtistListView(
+                            artists = artists,
+                            onArtistClick = { artist -> selectedArtist = artist }
+                        )
+                        3 -> SettingsView()
+                    }
+                }
+            }
+
+            // Pinned Wide Player Bar
+            TabletPlayerBar(
+                onExpandNowPlaying = { isShowingNowPlayingModal = true }
+            )
+        }
+    }
+
+    // Large Screen Modal Dialog for Now Playing
+    if (isShowingNowPlayingModal) {
+        Dialog(
+            onDismissRequest = { isShowingNowPlayingModal = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .shadow(elevation = 24.dp, shape = RoundedCornerShape(24.dp)),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    NowPlayingSheet(
+                        onDismiss = { isShowingNowPlayingModal = false }
+                    )
+                    IconButton(
+                        onClick = { isShowingNowPlayingModal = false },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

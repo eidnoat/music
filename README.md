@@ -115,6 +115,18 @@ Or open the project directly in Xcode:
 open Package.swift
 ```
 
+### Building Android APK (Phone & Tablet)
+Requires JDK 17+ and Android SDK 35:
+```bash
+# 1. Run unit tests
+cd android && ./gradlew test && cd ..
+
+# 2. Package release/debug APK
+chmod +x ./build_android.sh
+./build_android.sh
+```
+The compiled APK will be output to `music.apk` in the repository root.
+
 ---
 
 ## 📄 License

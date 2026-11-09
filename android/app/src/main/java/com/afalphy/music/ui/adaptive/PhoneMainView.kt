@@ -1,0 +1,358 @@
+package com.afalphy.music.ui.adaptive
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.afalphy.music.MusicApplication
+import com.afalphy.music.model.Album
+import com.afalphy.music.model.Artist
+import com.afalphy.music.model.Song
+import com.afalphy.music.model.SongSortOption
+import com.afalphy.music.ui.components.MiniPlayerBar
+import com.afalphy.music.ui.library.AlbumGridView
+import com.afalphy.music.ui.library.ArtistListView
+import com.afalphy.music.ui.library.SongListView
+import com.afalphy.music.ui.player.NowPlayingSheet
+import com.afalphy.music.ui.search.SearchView
+import com.afalphy.music.ui.settings.SettingsView
+import com.afalphy.music.ui.theme.AppleMusicRed
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhoneMainView(
+    modifier: Modifier = Modifier
+) {
+    val app = MusicApplication.instance
+    val player = app.playerController
+    val database = app.database
+
+    val songsFromDb by database.songDao().getAllSongs().collectAsState(initial = emptyList())
+    val allSongs = remember(songsFromDb) { songsFromDb.map { it.toSong() } }
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: Library, 1: Search, 2: Settings
+    var librarySegment by remember { mutableIntStateOf(0) } // 0: Songs, 1: Albums, 2: Artists
+
+    var selectedAlbum by remember { mutableStateOf<Album?>(null) }
+    var selectedArtist by remember { mutableStateOf<Artist?>(null) }
+
+    var songSortOption by remember { mutableStateOf(SongSortOption.TITLE) }
+    var sortAscending by remember { mutableStateOf(true) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    var isShowingNowPlaying by remember { mutableStateOf(false) }
+
+    // Derived Albums & Artists
+    val albums = remember(allSongs) {
+        allSongs.groupBy { it.album to it.artist }.map { (key, songList) ->
+            Album(
+                name = key.first,
+                artist = key.second,
+                songCount = songList.size,
+                duration = songList.sumOf { it.duration },
+                coverArtId = songList.firstOrNull { it.coverArt != null }?.coverArt,
+                year = songList.mapNotNull { it.year }.firstOrNull()
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    val artists = remember(allSongs) {
+        allSongs.groupBy { it.artist }.map { (artistName, songList) ->
+            val albumCount = songList.map { it.album }.distinct().size
+            Artist(
+                name = artistName,
+                albumCount = albumCount,
+                songCount = songList.size
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    // Sorted Songs
+    val sortedSongs = remember(allSongs, songSortOption, sortAscending) {
+        val comparator = when (songSortOption) {
+            SongSortOption.TITLE -> compareBy<Song> { it.title.lowercase() }
+            SongSortOption.ARTIST -> compareBy<Song> { it.artist.lowercase() }
+            SongSortOption.ALBUM -> compareBy<Song> { it.album.lowercase() }
+            SongSortOption.DURATION -> compareBy<Song> { it.duration }
+            SongSortOption.PLAY_COUNT -> compareBy<Song> { it.playCount }
+        }
+        if (sortAscending) allSongs.sortedWith(comparator) else allSongs.sortedWith(comparator).reversed()
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                if (selectedTab == 0) {
+                    TopAppBar(
+                        title = {
+                            if (selectedAlbum != null) {
+                                Text(selectedAlbum!!.name, maxLines = 1)
+                            } else if (selectedArtist != null) {
+                                Text(selectedArtist!!.name, maxLines = 1)
+                            } else {
+                                Text("Library", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        navigationIcon = {
+                            if (selectedAlbum != null || selectedArtist != null) {
+                                IconButton(onClick = {
+                                    selectedAlbum = null
+                                    selectedArtist = null
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back"
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            if (selectedAlbum == null && selectedArtist == null && librarySegment == 0) {
+                                Box {
+                                    IconButton(onClick = { showSortMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sort,
+                                            contentDescription = "Sort",
+                                            tint = AppleMusicRed
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showSortMenu,
+                                        onDismissRequest = { showSortMenu = false }
+                                    ) {
+                                        SongSortOption.entries.forEach { option ->
+                                            DropdownMenuItem(
+                                                text = { Text(option.title) },
+                                                onClick = {
+                                                    songSortOption = option
+                                                    showSortMenu = false
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(if (sortAscending) "Order: Ascending" else "Order: Descending")
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.padding(start = 4.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                sortAscending = !sortAscending
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+                } else if (selectedTab == 1) {
+                    TopAppBar(
+                        title = { Text("Search", fontWeight = FontWeight.Bold) },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                    )
+                } else {
+                    TopAppBar(
+                        title = { Text("Settings", fontWeight = FontWeight.Bold) },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                    )
+                }
+            },
+            bottomBar = {
+                Column {
+                    // Docked MiniPlayer directly above navigation bar
+                    MiniPlayerBar(
+                        onClick = { isShowingNowPlaying = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 8.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = {
+                                selectedTab = 0
+                                selectedAlbum = null
+                                selectedArtist = null
+                            },
+                            icon = { Icon(Icons.Default.MusicNote, contentDescription = "Library") },
+                            label = { Text("Library") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AppleMusicRed,
+                                selectedTextColor = AppleMusicRed,
+                                indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                            )
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                            label = { Text("Search") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AppleMusicRed,
+                                selectedTextColor = AppleMusicRed,
+                                indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                            )
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                            label = { Text("Settings") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AppleMusicRed,
+                                selectedTextColor = AppleMusicRed,
+                                indicatorColor = AppleMusicRed.copy(alpha = 0.12f)
+                            )
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        // Library Tab
+                        if (selectedAlbum != null) {
+                            val albumSongs = allSongs.filter { it.album == selectedAlbum!!.name && it.artist == selectedAlbum!!.artist }
+                            SongListView(
+                                songs = albumSongs,
+                                onSongClick = { song -> player.playSong(song, albumSongs) }
+                            )
+                        } else if (selectedArtist != null) {
+                            val artistSongs = allSongs.filter { it.artist == selectedArtist!!.name }
+                            SongListView(
+                                songs = artistSongs,
+                                onSongClick = { song -> player.playSong(song, artistSongs) }
+                            )
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                TabRow(
+                                    selectedTabIndex = librarySegment,
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    indicator = { tabPositions ->
+                                        TabRowDefaults.SecondaryIndicator(
+                                            modifier = Modifier.tabIndicatorOffset(tabPositions[librarySegment]),
+                                            color = AppleMusicRed
+                                        )
+                                    }
+                                ) {
+                                    listOf("Tracks", "Albums", "Artists").forEachIndexed { index, title ->
+                                        Tab(
+                                            selected = librarySegment == index,
+                                            onClick = { librarySegment = index },
+                                            text = {
+                                                Text(
+                                                    text = title,
+                                                    fontWeight = if (librarySegment == index) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (librarySegment == index) AppleMusicRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+
+                                when (librarySegment) {
+                                    0 -> SongListView(
+                                        songs = sortedSongs,
+                                        onSongClick = { song -> player.playSong(song, sortedSongs) }
+                                    )
+                                    1 -> AlbumGridView(
+                                        albums = albums,
+                                        onAlbumClick = { album -> selectedAlbum = album }
+                                    )
+                                    2 -> ArtistListView(
+                                        artists = artists,
+                                        onArtistClick = { artist -> selectedArtist = artist }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        // Search Tab
+                        SearchView(
+                            allSongs = allSongs,
+                            onSongClick = { song -> player.playSong(song, allSongs) }
+                        )
+                    }
+                    2 -> {
+                        // Settings Tab
+                        SettingsView()
+                    }
+                }
+            }
+        }
+
+        // Full Screen Now Playing Sheet Overlay
+        AnimatedVisibility(
+            visible = isShowingNowPlaying,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            NowPlayingSheet(
+                onDismiss = { isShowingNowPlaying = false }
+            )
+        }
+    }
+}
