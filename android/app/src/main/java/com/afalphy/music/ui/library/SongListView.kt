@@ -130,15 +130,42 @@ fun SongListView(
 
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            Text(
-                                text = "${song.artist} • ${song.album}",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.5.sp
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val subtitle = buildString {
+                                    append(song.artist)
+                                    if (song.album.isNotBlank()) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append(song.album)
+                                    }
+                                }
+                                if (subtitle.isNotEmpty()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = if (song.playCount > 0) Modifier.weight(1f, fill = false) else Modifier
+                                    )
+                                }
+                                if (song.playCount > 0) {
+                                    if (subtitle.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = if (subtitle.isNotEmpty()) "• ${song.playCount} plays" else "${song.playCount} plays",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                            fontSize = 11.5.sp
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(8.dp))
