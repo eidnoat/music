@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -390,8 +393,11 @@ fun TabletMainView(
         ) {
             Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp)
+                    .widthIn(max = 720.dp)
+                    .fillMaxHeight(0.92f)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .shadow(elevation = 24.dp, shape = RoundedCornerShape(24.dp)),
                 color = MaterialTheme.colorScheme.surface

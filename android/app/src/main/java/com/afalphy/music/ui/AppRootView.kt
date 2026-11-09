@@ -26,8 +26,8 @@ fun AppRootView() {
 
     MusicTheme(darkTheme = isDark) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            // Adaptive breakpoint: >= 720dp treats as Tablet / Foldable Large Screen
-            if (maxWidth >= 720.dp) {
+            // Adaptive breakpoint: >= 600dp treats as Tablet / Foldable Large Screen (canonical Android standard sw600dp)
+            if (maxWidth >= 600.dp) {
                 TabletMainView()
             } else {
                 PhoneMainView()
