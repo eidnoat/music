@@ -85,7 +85,9 @@ fun TabletPlayerBar(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val isWideScreen = maxWidth >= 760.dp
+            val containerWidth = maxWidth
+            val isWideScreen = containerWidth >= 760.dp
+            val showSecondaryControls = containerWidth >= 540.dp
 
             val currentSeconds = if (isScrubbing) (scrubTimeMs / 1000.0) else (currentPosMs / 1000.0)
             val totalSeconds = if (durationMs > 0) (durationMs / 1000.0) else (song?.duration ?: 0.0)
@@ -368,7 +370,7 @@ fun TabletPlayerBar(
 
                         // Right Playback Controls
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (maxWidth >= 540.dp) {
+                            if (showSecondaryControls) {
                                 IconButton(
                                     onClick = { player.toggleShuffle() },
                                     enabled = song != null,
@@ -437,7 +439,7 @@ fun TabletPlayerBar(
                                 )
                             }
 
-                            if (maxWidth >= 540.dp) {
+                            if (showSecondaryControls) {
                                 IconButton(
                                     onClick = { player.cycleRepeatMode() },
                                     enabled = song != null,
