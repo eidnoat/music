@@ -196,7 +196,7 @@ fun TabletMainView(
                         color = AppleMusicRed,
                         shadowElevation = 4.dp,
                         modifier = Modifier
-                            .padding(top = 10.dp)
+                            .padding(top = 12.dp, bottom = 12.dp)
                             .size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -208,15 +208,6 @@ fun TabletMainView(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Music",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        letterSpacing = 0.5.sp,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
                 }
             },
             modifier = Modifier
