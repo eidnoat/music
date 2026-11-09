@@ -1,5 +1,6 @@
 package com.afalphy.music.ui.library
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +27,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,80 +80,101 @@ fun SongListView(
                 val isDownloading = downloadingIds.contains(song.id)
                 val progress = downloadProgress[song.id]
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSongClick(song) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrackCoverView(
-                        song = song,
-                        size = 46.dp,
-                        cornerRadius = 6.dp
-                    )
+                val isLastItem = index == songs.lastIndex
 
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) AppleMusicRed.copy(alpha = 0.08f) else Color.Transparent)
+                            .clickable { onSongClick(song) }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 15.sp
-                            ),
-                            color = if (isCurrent) AppleMusicRed else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        TrackCoverView(
+                            song = song,
+                            size = 46.dp,
+                            cornerRadius = 8.dp
                         )
 
-                        Text(
-                            text = "${song.artist} • ${song.album}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        Spacer(modifier = Modifier.width(12.dp))
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = 15.sp
+                                    ),
+                                    color = if (isCurrent) AppleMusicRed else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isPlaying) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = "Playing",
+                                        tint = AppleMusicRed,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
 
-                    // Download / Cache status indicator
-                    if (isDownloading) {
-                        DownloadProgressRing(
-                            progress = progress,
-                            size = 16.dp
-                        )
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Text(
+                                text = "${song.artist} • ${song.album}",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.5.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
                         Spacer(modifier = Modifier.width(8.dp))
-                    } else if (isCached) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Downloaded",
-                            tint = AppleMusicRed.copy(alpha = 0.8f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
 
-                    // Playing indicator or Duration
-                    if (isPlaying) {
-                        Icon(
-                            imageVector = Icons.Default.VolumeUp,
-                            contentDescription = "Playing",
-                            tint = AppleMusicRed,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
+                        // Download / Cache status indicator
+                        if (isDownloading) {
+                            DownloadProgressRing(
+                                progress = progress,
+                                size = 16.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        } else if (isCached) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Downloaded",
+                                tint = AppleMusicRed.copy(alpha = 0.85f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+
+                        // Duration
                         Text(
                             text = formatDuration(song.duration),
                             style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                color = if (isCurrent) AppleMusicRed.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                             )
+                        )
+                    }
+
+                    if (!isLastItem && !isCurrent) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 74.dp, end = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         )
                     }
                 }

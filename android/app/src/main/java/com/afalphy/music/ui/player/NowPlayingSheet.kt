@@ -2,6 +2,7 @@ package com.afalphy.music.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -98,6 +100,13 @@ fun NowPlayingSheet(
     val currentSeconds = if (isScrubbing) (scrubTimeMs / 1000.0) else (currentPosMs / 1000.0)
     val totalSeconds = if (durationMs > 0) (durationMs / 1000.0) else song.duration
     val remainingSeconds = maxOf(0.0, totalSeconds - currentSeconds)
+
+    val isPlaying = status == PlaybackStatus.PLAYING
+    val coverScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.88f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 300f),
+        label = "coverScale"
+    )
 
     Box(
         modifier = modifier
@@ -162,10 +171,11 @@ fun NowPlayingSheet(
                         size = 320.dp,
                         cornerRadius = 16.dp,
                         modifier = Modifier
+                            .scale(coverScale)
                             .sizeIn(maxWidth = 320.dp, maxHeight = 320.dp)
                             .fillMaxWidth(0.85f)
                             .aspectRatio(1f)
-                            .shadow(elevation = 16.dp, shape = RoundedCornerShape(16.dp))
+                            .shadow(elevation = if (isPlaying) 20.dp else 6.dp, shape = RoundedCornerShape(16.dp))
                     )
                 }
             }

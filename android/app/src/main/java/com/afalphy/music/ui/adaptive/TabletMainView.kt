@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.MusicNote
@@ -42,6 +44,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -156,12 +159,31 @@ fun TabletMainView(
                     modifier = Modifier.statusBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppleMusicRed,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = "Logo",
+                                tint = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Music",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = AppleMusicRed,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
             },
@@ -283,11 +305,32 @@ fun TabletMainView(
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "Clear",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            },
                             singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                focusedBorderColor = AppleMusicRed.copy(alpha = 0.5f),
+                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent
+                            ),
                             modifier = Modifier
-                                .width(280.dp)
-                                .height(50.dp)
+                                .widthIn(max = 240.dp)
+                                .height(46.dp)
                                 .padding(end = 8.dp)
                         )
 

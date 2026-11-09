@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,8 @@ fun MiniPlayerBar(
     val player = MusicApplication.instance.playerController
     val currentSong by player.currentSong.collectAsState()
     val status by player.playbackStatus.collectAsState()
+    val currentPosMs by player.currentPositionMs.collectAsState()
+    val durationMs by player.durationMs.collectAsState()
 
     AnimatedVisibility(
         visible = currentSong != null,
@@ -59,86 +62,107 @@ fun MiniPlayerBar(
     ) {
         val song = currentSong ?: return@AnimatedVisibility
 
+        val totalMs = if (durationMs > 0) durationMs else (song.duration * 1000).toLong()
+        val progressFraction = if (totalMs > 0) (currentPosMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) else 0f
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
+                .shadow(elevation = 10.dp, shape = RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable { onClick() },
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
+            color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 6.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TrackCoverView(
-                    song = song,
-                    size = 44.dp,
-                    cornerRadius = 8.dp
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    TrackCoverView(
+                        song = song,
+                        size = 44.dp,
+                        cornerRadius = 8.dp
                     )
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                // Play / Pause button
-                IconButton(
-                    onClick = { player.togglePlayPause() },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    if (status == PlaybackStatus.LOADING) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = AppleMusicRed,
-                            strokeWidth = 2.dp
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    } else {
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Play / Pause button
+                    IconButton(
+                        onClick = { player.togglePlayPause() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        if (status == PlaybackStatus.LOADING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = AppleMusicRed,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (status == PlaybackStatus.PLAYING) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (status == PlaybackStatus.PLAYING) "Pause" else "Play",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+
+                    // Skip Next button
+                    IconButton(
+                        onClick = { player.skipToNext() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
                         Icon(
-                            imageVector = if (status == PlaybackStatus.PLAYING) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (status == PlaybackStatus.PLAYING) "Pause" else "Play",
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Next Track",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(26.dp)
                         )
                     }
                 }
 
-                // Skip Next button
-                IconButton(
-                    onClick = { player.skipToNext() },
-                    modifier = Modifier.size(36.dp)
+                // Sleek bottom progress indicator bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Track",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(26.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFraction)
+                            .fillMaxHeight()
+                            .background(AppleMusicRed)
                     )
                 }
             }

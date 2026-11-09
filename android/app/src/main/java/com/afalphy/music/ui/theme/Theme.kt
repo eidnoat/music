@@ -8,28 +8,35 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = AppleMusicRed,
-    onPrimary = DarkOnSurface,
-    primaryContainer = AppleMusicRedDark,
+    onPrimary = Color.White,
+    primaryContainer = AppleMusicRed.copy(alpha = 0.2f),
+    onPrimaryContainer = AppleMusicRedDark,
     background = DarkBackground,
     surface = DarkSurface,
     onBackground = DarkOnSurface,
     onSurface = DarkOnSurface,
-    onSurfaceVariant = DarkOnSurfaceVariant
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    outlineVariant = DarkOutlineVariant
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = AppleMusicRed,
-    onPrimary = LightSurface,
-    primaryContainer = AppleMusicRed,
+    onPrimary = Color.White,
+    primaryContainer = AppleMusicRed.copy(alpha = 0.12f),
+    onPrimaryContainer = AppleMusicRed,
     background = LightBackground,
     surface = LightSurface,
     onBackground = LightOnSurface,
     onSurface = LightOnSurface,
-    onSurfaceVariant = LightOnSurfaceVariant
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    outlineVariant = LightOutlineVariant
 )
 
 @Composable
