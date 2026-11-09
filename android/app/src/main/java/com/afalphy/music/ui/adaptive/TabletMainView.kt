@@ -178,7 +178,11 @@ fun TabletMainView(
         }.sortedBy { it.name.lowercase() }
     }
 
-    Row(modifier = modifier.fillMaxSize()) {
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         // Navigation Rail on Left
         NavigationRail(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -288,6 +292,7 @@ fun TabletMainView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.background)
         ) {
             // Top App Bar with Search
             TopAppBar(
@@ -444,6 +449,7 @@ fun TabletMainView(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
             ) {
                 if (selectedAlbum != null) {
                     val albumSongs = allSongs.filter { it.album == selectedAlbum!!.name && it.artist == selectedAlbum!!.artist }
