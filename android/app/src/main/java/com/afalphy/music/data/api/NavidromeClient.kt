@@ -104,6 +104,15 @@ class NavidromeClient(
         val bitRate = if (dict.has("bitRate")) dict.optInt("bitRate") else null
         val playCount = dict.optInt("playCount", 0)
 
+        val rawDate = when {
+            dict.has("created") -> dict.opt("created")
+            dict.has("createdAt") -> dict.opt("createdAt")
+            dict.has("dateAdded") -> dict.opt("dateAdded")
+            dict.has("birthTime") -> dict.opt("birthTime")
+            else -> null
+        }
+        val dateAdded = parseDateToMillis(rawDate)
+
         return Song(
             id = id,
             title = title,
@@ -119,8 +128,45 @@ class NavidromeClient(
             contentType = contentType,
             path = path,
             bitRate = bitRate,
-            playCount = playCount
+            playCount = playCount,
+            dateAdded = dateAdded
         )
+    }
+
+    companion object {
+        fun parseDateToMillis(rawValue: Any?): Long? {
+            if (rawValue == null || rawValue == org.json.JSONObject.NULL) return null
+            if (rawValue is Number) {
+                val num = rawValue.toLong()
+                return if (num > 10_000_000_000L) num else num * 1000L
+            }
+            val str = rawValue.toString().trim()
+            if (str.isEmpty()) return null
+
+            str.toLongOrNull()?.let { num ->
+                return if (num > 10_000_000_000L) num else num * 1000L
+            }
+
+            return try {
+                val normalized = if (str.endsWith("Z") || str.contains("+") || (str.lastIndexOf('-') > 8)) {
+                    str
+                } else {
+                    "${str}Z"
+                }
+                java.time.Instant.parse(normalized).toEpochMilli()
+            } catch (_: Exception) {
+                try {
+                    java.time.OffsetDateTime.parse(str).toInstant().toEpochMilli()
+                } catch (_: Exception) {
+                    try {
+                        val cleaned = str.replace(" ", "T")
+                        java.time.LocalDateTime.parse(cleaned).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        }
     }
 
     suspend fun getSongs(size: Int = 500, offset: Int = 0): Result<List<Song>> = runCatching {

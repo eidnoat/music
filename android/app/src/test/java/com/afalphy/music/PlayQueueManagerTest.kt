@@ -96,4 +96,20 @@ class PlayQueueManagerTest {
         assertFalse(manager.isShuffleEnabled.value)
         assertEquals("3", manager.currentSong?.id)
     }
+
+    @Test
+    fun testSortSongsByDateAdded() {
+        val sOld = Song(id = "1", title = "Old Song", dateAdded = 1000L)
+        val sMid = Song(id = "2", title = "Mid Song", dateAdded = 2000L)
+        val sNew = Song(id = "3", title = "New Song", dateAdded = 3000L)
+        val list = listOf(sMid, sOld, sNew)
+
+        // Ascending (oldest first)
+        val asc = list.sortedWith(compareBy { it.dateAdded ?: 0L })
+        assertEquals(listOf("1", "2", "3"), asc.map { it.id })
+
+        // Descending (newest first)
+        val desc = list.sortedWith(compareByDescending { it.dateAdded ?: 0L })
+        assertEquals(listOf("3", "2", "1"), desc.map { it.id })
+    }
 }

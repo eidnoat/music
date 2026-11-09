@@ -119,6 +119,7 @@ fun PhoneMainView(
             SongSortOption.TITLE -> compareBy<Song> { it.title.lowercase() }
             SongSortOption.ARTIST -> compareBy<Song> { it.artist.lowercase() }
             SongSortOption.ALBUM -> compareBy<Song> { it.album.lowercase() }
+            SongSortOption.DATE_ADDED -> compareBy<Song> { it.dateAdded ?: 0L }
             SongSortOption.DURATION -> compareBy<Song> { it.duration }
             SongSortOption.PLAY_COUNT -> compareBy<Song> { it.playCount }
         }
@@ -170,7 +171,14 @@ fun PhoneMainView(
                                             DropdownMenuItem(
                                                 text = { Text(option.title) },
                                                 onClick = {
-                                                    songSortOption = option
+                                                    if (option != songSortOption) {
+                                                        if (option == SongSortOption.DATE_ADDED || option == SongSortOption.PLAY_COUNT) {
+                                                            sortAscending = false
+                                                        } else if (songSortOption == SongSortOption.DATE_ADDED || songSortOption == SongSortOption.PLAY_COUNT) {
+                                                            sortAscending = true
+                                                        }
+                                                        songSortOption = option
+                                                    }
                                                     showSortMenu = false
                                                 }
                                             )

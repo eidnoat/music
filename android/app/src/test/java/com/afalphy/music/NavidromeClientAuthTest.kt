@@ -54,4 +54,27 @@ class NavidromeClientAuthTest {
         assertTrue(coverUrl.contains("id=art-456"))
         assertTrue(coverUrl.contains("size=300"))
     }
+
+    @Test
+    fun testParseDateToMillis() {
+        // ISO8601 with Z
+        val dateIsoZ = NavidromeClient.parseDateToMillis("2023-08-15T10:30:00Z")
+        assertNotNull(dateIsoZ)
+        assertTrue(dateIsoZ!! > 0)
+
+        // ISO8601 with fractional seconds
+        val dateFraction = NavidromeClient.parseDateToMillis("2023-08-15T10:30:00.123Z")
+        assertNotNull(dateFraction)
+        assertEquals(dateIsoZ + 123, dateFraction!!)
+
+        // Standard Subsonic date format with space
+        val dateSpace = NavidromeClient.parseDateToMillis("2023-08-15 10:30:00")
+        assertNotNull(dateSpace)
+        assertEquals(dateIsoZ, dateSpace!!)
+
+        // Numeric milliseconds timestamp
+        val dateMillis = NavidromeClient.parseDateToMillis(1692095400000L)
+        assertNotNull(dateMillis)
+        assertEquals(1692095400000L, dateMillis!!)
+    }
 }

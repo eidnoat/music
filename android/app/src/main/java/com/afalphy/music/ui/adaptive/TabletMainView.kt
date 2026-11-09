@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.MusicNote
@@ -25,7 +27,10 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Square
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +63,7 @@ import com.afalphy.music.MusicApplication
 import com.afalphy.music.model.Album
 import com.afalphy.music.model.Artist
 import com.afalphy.music.model.Song
+import com.afalphy.music.model.SongSortOption
 import com.afalphy.music.ui.components.TrackCoverView
 import com.afalphy.music.ui.library.AlbumGridView
 import com.afalphy.music.ui.library.ArtistListView
@@ -86,6 +92,10 @@ fun TabletMainView(
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     var selectedArtist by remember { mutableStateOf<Artist?>(null) }
 
+    var songSortOption by remember { mutableStateOf(SongSortOption.TITLE) }
+    var sortAscending by remember { mutableStateOf(true) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
     var isShowingNowPlayingModal by remember { mutableStateOf(false) }
 
     val filteredSongs = remember(allSongs, searchQuery) {
@@ -96,6 +106,18 @@ fun TabletMainView(
             it.artist.lowercase().contains(q) ||
             it.album.lowercase().contains(q)
         }
+    }
+
+    val sortedSongs = remember(filteredSongs, songSortOption, sortAscending) {
+        val comparator = when (songSortOption) {
+            SongSortOption.TITLE -> compareBy<Song> { it.title.lowercase() }
+            SongSortOption.ARTIST -> compareBy<Song> { it.artist.lowercase() }
+            SongSortOption.ALBUM -> compareBy<Song> { it.album.lowercase() }
+            SongSortOption.DATE_ADDED -> compareBy<Song> { it.dateAdded ?: 0L }
+            SongSortOption.DURATION -> compareBy<Song> { it.duration }
+            SongSortOption.PLAY_COUNT -> compareBy<Song> { it.playCount }
+        }
+        if (sortAscending) filteredSongs.sortedWith(comparator) else filteredSongs.sortedWith(comparator).reversed()
     }
 
     val albums = remember(filteredSongs) {
@@ -256,8 +278,58 @@ fun TabletMainView(
                             modifier = Modifier
                                 .width(280.dp)
                                 .height(50.dp)
-                                .padding(end = 16.dp)
+                                .padding(end = 8.dp)
                         )
+
+                        if (selectedItem == 0) {
+                            Box(modifier = Modifier.padding(end = 8.dp)) {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Sort,
+                                        contentDescription = "Sort",
+                                        tint = AppleMusicRed
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    SongSortOption.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.title) },
+                                            onClick = {
+                                                if (option != songSortOption) {
+                                                    if (option == SongSortOption.DATE_ADDED || option == SongSortOption.PLAY_COUNT) {
+                                                        sortAscending = false
+                                                    } else if (songSortOption == SongSortOption.DATE_ADDED || songSortOption == SongSortOption.PLAY_COUNT) {
+                                                        sortAscending = true
+                                                    }
+                                                    songSortOption = option
+                                                }
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(if (sortAscending) "Order: Ascending" else "Order: Descending")
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.padding(start = 4.dp)
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            sortAscending = !sortAscending
+                                            showSortMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -286,8 +358,8 @@ fun TabletMainView(
                 } else {
                     when (selectedItem) {
                         0 -> SongListView(
-                            songs = filteredSongs,
-                            onSongClick = { song -> player.playSong(song, filteredSongs) }
+                            songs = sortedSongs,
+                            onSongClick = { song -> player.playSong(song, sortedSongs) }
                         )
                         1 -> AlbumGridView(
                             albums = albums,

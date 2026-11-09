@@ -20,7 +20,8 @@ data class SongEntity(
     val contentType: String?,
     val path: String?,
     val bitRate: Int?,
-    val playCount: Int
+    val playCount: Int,
+    val dateAdded: Long? = null
 ) {
     fun toSong(): Song = Song(
         id = id,
@@ -37,7 +38,8 @@ data class SongEntity(
         contentType = contentType,
         path = path,
         bitRate = bitRate,
-        playCount = playCount
+        playCount = playCount,
+        dateAdded = dateAdded
     )
 
     companion object {
@@ -56,7 +58,8 @@ data class SongEntity(
             contentType = song.contentType,
             path = song.path,
             bitRate = song.bitRate,
-            playCount = song.playCount
+            playCount = song.playCount,
+            dateAdded = song.dateAdded
         )
     }
 }
