@@ -47,6 +47,22 @@ jobs:
           name: music-Android-APK
           path: music.apk
 
+      - name: Publish Direct APK to Continuous Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "Nightly Build (Latest APK)"
+          body: |
+            ### 🤖 Android APK Direct Download
+            Direct APK build for phones, foldables, and tablets.
+            - Direct Download: [music.apk](https://github.com/eidnoat/music/releases/download/nightly/music.apk)
+          prerelease: true
+          files: |
+            music.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Release Assets
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
