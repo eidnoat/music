@@ -3,13 +3,16 @@
 
   <br />
 
-  # Music for macOS
+  # Music
 
-  _A minimalist, lightweight, and native music player for self-hosted Navidrome._
+  _A minimalist, lightweight, and native music player for self-hosted Navidrome on macOS, iOS, iPadOS, and Android._
 
   [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-blue.svg?style=flat-square&logo=apple)](https://www.apple.com/macos/)
+  [![iOS 17+](https://img.shields.io/badge/iOS%20%2F%20iPadOS-17%2B-lightgrey.svg?style=flat-square&logo=apple)](https://www.apple.com/ios/)
+  [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-green.svg?style=flat-square&logo=android)](https://www.android.com)
   [![Swift 6](https://img.shields.io/badge/Swift-6.0-orange.svg?style=flat-square&logo=swift)](https://swift.org)
-  [![Release](https://img.shields.io/github/v/release/eidnoat/music4mac?style=flat-square&color=blue)](https://github.com/eidnoat/music4mac/releases)
+  [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-purple.svg?style=flat-square&logo=kotlin)](https://kotlinlang.org)
+  [![Release](https://img.shields.io/github/v/release/eidnoat/music?style=flat-square&color=blue)](https://github.com/eidnoat/music/releases)
   [![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 
 </div>
@@ -69,53 +72,52 @@ This player is not intended to please everyone. Its boundaries are deliberately 
 
 ## 🚀 Download & Installation
 
-### Option 1: Pre-built Binary (Recommended)
-Download the latest `music.zip` from the [**Releases**](https://github.com/eidnoat/music4mac/releases) page:
-1. Download **`music.zip`** from the latest release.
-2. Unzip and drag **`music.app`** to your `/Applications` folder.
-3. **First-time launch (Gatekeeper)**: Since this is an unnotarized personal open-source build, macOS will prompt you on first launch. Right-click (or Control-click) `music.app`, select **Open**, and click **Open** in the dialog.
+### Option 1: Pre-built Packages (Recommended)
+Download the latest binaries for your device from the [**GitHub Releases**](https://github.com/eidnoat/music/releases) page:
+
+- **macOS (`music.zip`)**:
+  1. Download **`music.zip`** from the latest release.
+  2. Unzip and drag **`Music.app`** to your `/Applications` folder.
+  3. **First-time launch (Gatekeeper)**: Since this is an unnotarized personal open-source build, macOS will prompt you on first launch. Right-click (or Control-click) `Music.app`, select **Open**, and click **Open** in the dialog.
+
+- **iOS & iPadOS (`music.ipa`)**:
+  1. Download **`music.ipa`** from the latest release.
+  2. Install using AltStore, SideStore, TrollStore, Sideloadly, or your preferred sideloading utility.
+
+- **Android (`music.apk`)**:
+  1. Download **`music.apk`** from the latest release.
+  2. Install directly on your Android phone, foldable, or tablet (supports Material 3 adaptive UI).
 
 > [!TIP]
-> You can also grab bleeding-edge automated builds from the [**Actions**](https://github.com/eidnoat/music4mac/actions) tab under the latest run's Artifacts.
+> You can also grab bleeding-edge automated builds from the [**Actions**](https://github.com/eidnoat/music/actions) tab under the latest run's Artifacts.
 
 ---
 
 ## 🛠️ Building from Source
 
-Requires macOS 15.0+ with Xcode 16+ or Swift 6.0+ Command Line Tools.
-
-### Quick Build & Run
+### macOS Application
+Requires macOS 15.0+ with Xcode 16+ or Swift 6.0+ Command Line Tools:
 ```bash
 # 1. Clone repository
-git clone git@github.com:eidnoat/music4mac.git
-cd music4mac
+git clone git@github.com:eidnoat/music.git
+cd music
 
 # 2. Run unit tests
 swift test
 
-# 3. Run in debug mode directly
-swift run music
-```
-
-### Packaging `.app` Bundle & `.zip`
-The repository includes an automated packaging script (`build_app.sh`):
-```bash
+# 3. Package macOS .app and music.zip
 chmod +x ./build_app.sh
 ./build_app.sh
 ```
-This script will:
-1. Compile the release binary (`swift build -c release`).
-2. Construct the macOS `music.app` bundle hierarchy.
-3. Compile `AppIcon.xcassets` into macOS native icons with `actool`.
-4. Apply entitlements and ad-hoc sign the bundle (`codesign`).
-5. Export production-ready `dist/music.app` and `music.zip` preserving file attributes and permissions.
 
-Or open the project directly in Xcode:
+### iOS & iPadOS IPA
+Requires macOS 15.0+ with Xcode 16+:
 ```bash
-open Package.swift
+chmod +x ./build_ios.sh
+./build_ios.sh
 ```
 
-### Building Android APK (Phone & Tablet)
+### Android APK (Phone & Tablet)
 Requires JDK 17+ and Android SDK 35:
 ```bash
 # 1. Run unit tests
