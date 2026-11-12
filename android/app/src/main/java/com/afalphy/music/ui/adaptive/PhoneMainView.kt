@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,7 @@ import com.afalphy.music.ui.player.NowPlayingSheet
 import com.afalphy.music.ui.search.SearchView
 import com.afalphy.music.ui.settings.SettingsView
 import com.afalphy.music.ui.theme.AppleMusicRed
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,8 +93,9 @@ fun PhoneMainView(
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     var selectedArtist by remember { mutableStateOf<Artist?>(null) }
 
-    var songSortOption by remember { mutableStateOf(SongSortOption.TITLE) }
-    var sortAscending by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val songSortOption by app.preferences.songSortOptionEnum.collectAsState(initial = SongSortOption.TITLE)
+    val sortAscending by app.preferences.songSortAsc.collectAsState(initial = true)
     var showSortMenu by remember { mutableStateOf(false) }
 
     var isShowingNowPlaying by remember { mutableStateOf(false) }
@@ -202,12 +205,16 @@ fun PhoneMainView(
                                                 text = { Text(option.title) },
                                                 onClick = {
                                                     if (option != songSortOption) {
-                                                        if (option == SongSortOption.DATE_ADDED || option == SongSortOption.PLAY_COUNT) {
-                                                            sortAscending = false
+                                                        val newAscending = if (option == SongSortOption.DATE_ADDED || option == SongSortOption.PLAY_COUNT) {
+                                                            false
                                                         } else if (songSortOption == SongSortOption.DATE_ADDED || songSortOption == SongSortOption.PLAY_COUNT) {
-                                                            sortAscending = true
+                                                            true
+                                                        } else {
+                                                            sortAscending
                                                         }
-                                                        songSortOption = option
+                                                        scope.launch {
+                                                            app.preferences.setSongSort(option, newAscending)
+                                                        }
                                                     }
                                                     showSortMenu = false
                                                 }
@@ -226,7 +233,9 @@ fun PhoneMainView(
                                                 }
                                             },
                                             onClick = {
-                                                sortAscending = !sortAscending
+                                                scope.launch {
+                                                    app.preferences.setSongSort(songSortOption, !sortAscending)
+                                                }
                                                 showSortMenu = false
                                             }
                                         )

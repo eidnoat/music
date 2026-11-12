@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.afalphy.music.model.SongSortOption
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -29,6 +30,15 @@ class AppPreferences(private val context: Context) {
     val appTheme: Flow<String> = context.dataStore.data.map { it[KEY_THEME] ?: "SYSTEM" }
     val songSortOption: Flow<String> = context.dataStore.data.map { it[KEY_SONG_SORT] ?: "TITLE" }
     val songSortAsc: Flow<Boolean> = context.dataStore.data.map { it[KEY_SONG_SORT_ASC] ?: true }
+
+    val songSortOptionEnum: Flow<SongSortOption> = context.dataStore.data.map {
+        val name = it[KEY_SONG_SORT] ?: SongSortOption.TITLE.name
+        try {
+            SongSortOption.valueOf(name)
+        } catch (_: Exception) {
+            SongSortOption.TITLE
+        }
+    }
 
     suspend fun saveServerConfig(serverUrl: String, username: String) {
         context.dataStore.edit {
@@ -55,5 +65,9 @@ class AppPreferences(private val context: Context) {
             it[KEY_SONG_SORT] = option
             it[KEY_SONG_SORT_ASC] = ascending
         }
+    }
+
+    suspend fun setSongSort(option: SongSortOption, ascending: Boolean) {
+        setSongSort(option.name, ascending)
     }
 }
