@@ -1,136 +1,51 @@
-<div align="center">
-  <img src="./app_icons/icon.png" width="160" alt="Music Icon"/>
+# Music
 
-  <br />
+A minimalist, distraction-free music player designed for self-hosted Navidrome and Subsonic music libraries, available on macOS, iOS, iPadOS, and Android.
 
-  # Music
-
-  _A minimalist, lightweight, and native music player for self-hosted Navidrome on macOS, iOS, iPadOS, and Android._
-
-  [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-blue.svg?style=flat-square&logo=apple)](https://www.apple.com/macos/)
-  [![iOS 17+](https://img.shields.io/badge/iOS%20%2F%20iPadOS-17%2B-lightgrey.svg?style=flat-square&logo=apple)](https://www.apple.com/ios/)
-  [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-green.svg?style=flat-square&logo=android)](https://www.android.com)
-  [![Swift 6](https://img.shields.io/badge/Swift-6.0-orange.svg?style=flat-square&logo=swift)](https://swift.org)
-  [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-purple.svg?style=flat-square&logo=kotlin)](https://kotlinlang.org)
-  [![Release](https://img.shields.io/github/v/release/eidnoat/music?style=flat-square&color=blue)](https://github.com/eidnoat/music/releases)
-  [![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
-
-</div>
+[English](#features) | [简体中文](#功能特性)
 
 ---
 
-## 💡 Why This Project Exists
+## Features
 
-This is a **purely personal project** born out of my own everyday frustration.
+- **Cross-Platform Experience**: Tailored native interfaces for macOS, iOS (iPhone), iPadOS, and Android (phones, foldables, and tablets).
+- **Personal Library First**: Connects directly to your Navidrome / Subsonic server. Browse your music by tracks, albums, and artists without online streaming noise.
+- **Synchronized Lyrics**: Real-time scrolling LRC lyrics display with playback progress tracking.
+- **Flexible Sorting**: Sort tracks by Title, Artist, Album, Date Added, Duration, or Plays in ascending or descending order, with your preferences automatically saved.
+- **Offline Caching**: Automatically cache tracks locally for smooth playback and offline listening, with configurable cache size limits.
+- **Queue & Playback Controls**: Full queue management, shuffle, repeat modes, and compact mini-player options.
+- **Appearance**: Seamless adaptation to Light, Dark, and System appearance modes.
 
-For years, I loved the **Library** feature in Apple Music—the way it organizes an album collection is second to none. But over time, the friction became unbearable:
-- **Disappearing Songs & License Issues**: Tracks would frequently vanish or turn gray without warning, an issue especially rampant in the mainland China region. Eventually, I found myself hunting down audio files and uploading them manually, treating Apple Music essentially as a paid personal music locker.
-- **Import Only, No Export**: As a music drive, it only allows importing, never exporting. I never felt true ownership or control over my own library.
-- **Tightly Coupled to App Store Accounts**: I occasionally need to switch App Store regions to install different applications. But in Apple Music, changing your App Store Apple ID immediately wipes or disables your music library and offline downloads.
+## Download
 
-Fed up with these limitations, I began searching for alternatives, prioritizing **open-source** and **self-hosted** solutions, which eventually led me to **Navidrome**.
+Download the latest pre-built packages from [Releases](https://github.com/eidnoat/music/releases):
 
-On mobile (iOS), I quickly found great third-party clients. On macOS, however, I searched everywhere and couldn't find anything **lightweight, clean, and distraction-free**:
-- I simply wanted to listen to my own library. Most existing clients were packed with extra bells and whistles I never used.
-- Nearly all of them were built on cross-platform frameworks like Electron. After running for a while, memory usage would easily creep toward 1 GB—far too bloated and heavy for a music player.
-
-Out of necessity, I spent a single day building this native macOS app with **Swift + SwiftUI**. I am by no means a macOS client development expert; **over 80% of the code was written by AI**, while I focused on defining requirements, steering architecture, and testing edge cases.
-
----
-
-## 🖼️ Screenshots
-
-<div align="center">
-  <img src="./docs/images/image_3.png" width="100%" alt="music Navidrome Sync & Mini Player" />
-  <p><em>Navidrome server integration and compact floating Mini Player</em></p>
-  <br />
-  <img src="./docs/images/image_2.png" width="100%" alt="music Lyrics & Controls" />
-  <p><em>Synced LRC lyrics playback with native macOS bottom player bar</em></p>
-  <br />
-  <img src="./docs/images/image_1.png" width="100%" alt="music Main Interface" />
-  <p><em>Main Library: Clean NavigationSplitView for browsing songs, albums, and artists</em></p>
-</div>
+- **macOS**: Download `music.zip`, expand it, and move `Music.app` into `/Applications`.
+- **iOS / iPadOS**: Download `music.ipa` and install using AltStore, TrollStore, SideStore, Sideloadly, etc.
+- **Android**: Download `music.apk` and install directly on your phone, foldable, or tablet.
 
 ---
 
-## 🎯 Design & Trade-offs
+## 功能特性
 
-This player is not intended to please everyone. Its boundaries are deliberately narrow:
+- **多端原生适配**：适配 macOS、iOS (iPhone)、iPadOS 以及 Android（手机、折叠屏及平板）。
+- **专注自建音乐库**：直连个人的 Navidrome / Subsonic 服务端，按单曲、专辑、艺术家轻松浏览和管理音乐。
+- **实时同步歌词**：支持标准 LRC 同步歌词随播随滚，字句对齐。
+- **自定义排序记忆**：支持按歌曲标题、歌手、专辑、添加时间、时长、播放次数进行升序或降序排列，并自动持久化记住选择。
+- **离线音频缓存**：边听边存，支持自定义最大缓存容量限制，断网也能畅听。
+- **完整播放控制**：支持播放队列管理、随机播放、单曲/列表循环模式以及迷你播放条。
+- **深浅外观切换**：全平台无缝支持系统、深色及浅色外观主题。
 
-- **Dedicated to Navidrome**: Built specifically to connect to self-hosted Navidrome (Subsonic) servers. There are no commercial streaming recommendations or discovery features. It is **not** suitable for anyone looking for online streaming services.
-- **Intentionally Minimal**: The UI and features are kept as simple as possible, retaining only what is strictly necessary to enjoy listening to music.
-- **Extremely Low Resource Footprint**: Free of cross-platform overhead, on my library of **500+ songs** running on a **MacBook Pro (M3 Pro)**, memory consumption consistently stays **below 100 MB** during extended playback, with near-zero CPU impact.
+## 安装包下载
 
----
+前往 [GitHub Releases](https://github.com/eidnoat/music/releases) 页面获取对应平台的最新安装包：
 
-## ⚠️ Compatibility & Disclaimer
-
-- **Personal Experiment**: This app was built solely to suit my personal preferences and daily listening workflow.
-- **Testing Scope**: The project has not undergone comprehensive usability or regression testing across diverse devices and legacy OS versions. It is **only guaranteed to run properly on macOS 15 (Sequoia) and later**.
-
----
-
-## 🚀 Download & Installation
-
-### Option 1: Pre-built Packages (Recommended)
-Download the latest binaries for your device from the [**GitHub Releases**](https://github.com/eidnoat/music/releases) page:
-
-- **macOS (`music.zip`)**:
-  1. Download **`music.zip`** from the latest release.
-  2. Unzip and drag **`Music.app`** to your `/Applications` folder.
-  3. **First-time launch (Gatekeeper)**: Since this is an unnotarized personal open-source build, macOS will prompt you on first launch. Right-click (or Control-click) `Music.app`, select **Open**, and click **Open** in the dialog.
-
-- **iOS & iPadOS (`music.ipa`)**:
-  1. Download **`music.ipa`** from the latest release.
-  2. Install using AltStore, SideStore, TrollStore, Sideloadly, or your preferred sideloading utility.
-
-- **Android (`music.apk`)**:
-  1. Download **`music.apk`** from the latest release.
-  2. Install directly on your Android phone, foldable, or tablet (supports Material 3 adaptive UI).
-
-> [!TIP]
-> You can also grab bleeding-edge automated builds from the [**Actions**](https://github.com/eidnoat/music/actions) tab under the latest run's Artifacts.
+- **macOS**：下载 `music.zip`，解压后将 `Music.app` 拖入 `/Applications` 文件夹即可。
+- **iOS / iPadOS**：下载 `music.ipa`，使用 AltStore、TrollStore、SideStore 或 Sideloadly 等侧载工具安装。
+- **Android**：下载 `music.apk`，在手机或平板上直接安装。
 
 ---
 
-## 🛠️ Building from Source
+## License
 
-### macOS Application
-Requires macOS 15.0+ with Xcode 16+ or Swift 6.0+ Command Line Tools:
-```bash
-# 1. Clone repository
-git clone git@github.com:eidnoat/music.git
-cd music
-
-# 2. Run unit tests
-swift test
-
-# 3. Package macOS .app and music.zip
-chmod +x ./build_app.sh
-./build_app.sh
-```
-
-### iOS & iPadOS IPA
-Requires macOS 15.0+ with Xcode 16+:
-```bash
-chmod +x ./build_ios.sh
-./build_ios.sh
-```
-
-### Android APK (Phone & Tablet)
-Requires JDK 17+ and Android SDK 35:
-```bash
-# 1. Run unit tests
-cd android && ./gradlew test && cd ..
-
-# 2. Package release/debug APK
-chmod +x ./build_android.sh
-./build_android.sh
-```
-The compiled APK will be output to `music.apk` in the repository root.
-
----
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).
+[MIT License](LICENSE)
