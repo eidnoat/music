@@ -51,6 +51,10 @@ jobs:
             - **`music.ipa` (iOS & iPadOS Package)**
               - Native universal build supporting both iPhone and iPad with adaptive layouts and multitasking.
               - **Installation**: Install via AltStore, TrollStore, SideStore, Sideloadly, or any preferred iOS sideloading utility.
+
+            - **`music.apk` (Android Package)**
+              - Native Android build supporting phones, foldables, and tablets with Material 3 adaptive UI.
+              - **Installation**: Download and install `music.apk` directly on your Android device.
           files: |
             music.ipa
         env:
