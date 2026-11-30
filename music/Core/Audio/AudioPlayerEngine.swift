@@ -496,6 +496,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             
             if self.playQueue.playMode == .repeatOne {
                 self.scrobbledCurrentSong = false // Reset so next loop will count as a fresh play!
+                self.activeLyricIndex = -1
+                #if os(iOS)
+                try? AVAudioSession.sharedInstance().setActive(true)
+                #endif
+                self.status = .playing
                 self.seek(to: 0)
                 self.play()
             } else {
@@ -539,6 +544,15 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if self.status == .playing && !self.isSeeking && player.timeControlStatus == .paused {
+                    // Ignore EOF transition so repeatOne / skipToNext isn't raced by a spurious .paused state.
+                    if let item = player.currentItem,
+                       item.duration.isNumeric {
+                        let dur = CMTimeGetSeconds(item.duration)
+                        let cur = CMTimeGetSeconds(player.currentTime())
+                        if dur > 0 && cur >= dur - 0.5 {
+                            return
+                        }
+                    }
                     self.status = .paused
                     NowPlayingManager.shared.updateNowPlaying(
                         song: self.currentSong,
