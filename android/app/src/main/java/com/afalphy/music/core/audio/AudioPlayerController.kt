@@ -14,6 +14,7 @@ import com.afalphy.music.data.api.NavidromeClient
 import com.afalphy.music.data.cache.SongCacheManager
 import com.afalphy.music.data.db.AppDatabase
 import com.afalphy.music.model.ParsedLyrics
+import com.afalphy.music.model.PlayMode
 import com.afalphy.music.model.PlaybackStatus
 import com.afalphy.music.model.Song
 import com.google.common.util.concurrent.ListenableFuture
@@ -81,6 +82,7 @@ class AudioPlayerController(
                 mediaController = controllerFuture?.get()?.apply {
                     addListener(PlayerEventListener())
                     volume = _volume.value
+                    syncRepeatMode(this)
                 }
             } catch (e: Exception) {
                 _errorMessage.value = "Failed to connect to playback service: ${e.message}"
@@ -147,8 +149,6 @@ class AudioPlayerController(
             .build()
 
         mediaController?.let { player ->
-            player.stop()
-            player.clearMediaItems()
             player.setMediaItem(mediaItem)
             player.prepare()
             player.play()
@@ -217,6 +217,17 @@ class AudioPlayerController(
 
     fun cycleRepeatMode() {
         queueManager.cycleRepeatMode()
+        syncRepeatMode()
+    }
+
+    private fun syncRepeatMode(player: Player? = mediaController) {
+        if (player == null) return
+        // Only REPEAT_ONE is delegated to ExoPlayer so it loops seamlessly in-place
+        // without hitting STATE_ENDED; SEQUENCE and REPEAT_ALL advance via PlayQueueManager.
+        player.repeatMode = when (queueManager.playMode.value) {
+            PlayMode.REPEAT_ONE -> Player.REPEAT_MODE_ONE
+            PlayMode.SEQUENCE, PlayMode.REPEAT_ALL -> Player.REPEAT_MODE_OFF
+        }
     }
 
     fun playSongFromQueue(index: Int) {
@@ -314,6 +325,14 @@ class AudioPlayerController(
                 _playbackStatus.value = PlaybackStatus.PLAYING
             } else if (_playbackStatus.value == PlaybackStatus.PLAYING) {
                 _playbackStatus.value = PlaybackStatus.PAUSED
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                _currentPositionMs.value = 0L
+                _activeLyricIndex.value = -1
+                scrobbledCurrentSong = false
             }
         }
 
