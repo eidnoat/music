@@ -105,6 +105,10 @@ class AudioPlayerController(
         _errorMessage.value = null
         scrobbledCurrentSong = false
 
+        scope.launch(Dispatchers.IO) {
+            database.songDao().updateLastPlayed(song.id, System.currentTimeMillis())
+        }
+
         // Fetch lyrics asynchronously
         scope.launch(Dispatchers.IO) {
             val lyricsContent = navidromeClient.getLyrics(song.id).getOrNull()
@@ -288,7 +292,7 @@ class AudioPlayerController(
             scrobbledCurrentSong = true
             scope.launch(Dispatchers.IO) {
                 navidromeClient.scrobble(song.id, submission = true)
-                database.songDao().incrementPlayCount(song.id)
+                database.songDao().incrementPlayCountAndLastPlayed(song.id, System.currentTimeMillis())
             }
         }
     }

@@ -22,6 +22,7 @@ data class SongEntity(
     val bitRate: Int?,
     val playCount: Int,
     val dateAdded: Long? = null,
+    val lastPlayed: Long? = null,
     val artistId: String? = null
 ) {
     fun toSong(): Song = Song(
@@ -41,6 +42,7 @@ data class SongEntity(
         bitRate = bitRate,
         playCount = playCount,
         dateAdded = dateAdded,
+        lastPlayed = lastPlayed,
         artistId = artistId
     )
 
@@ -62,6 +64,7 @@ data class SongEntity(
             bitRate = song.bitRate,
             playCount = song.playCount,
             dateAdded = song.dateAdded,
+            lastPlayed = song.lastPlayed,
             artistId = song.artistId
         )
     }

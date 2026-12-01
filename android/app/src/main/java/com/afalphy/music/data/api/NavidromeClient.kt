@@ -100,7 +100,7 @@ class NavidromeClient(
         resp.optString("status") == "ok"
     }
 
-    private fun parseSong(dict: JSONObject): Song? {
+    internal fun parseSong(dict: JSONObject): Song? {
         val id = dict.optString("id")
         if (id.isEmpty()) return null
         val title = dict.optString("title", "Unknown Title")
@@ -119,14 +119,15 @@ class NavidromeClient(
         val playCount = dict.optInt("playCount", 0)
         val artistId = dict.optString("artistId").takeIf { it.isNotEmpty() }
 
-        val rawDate = when {
-            dict.has("created") -> dict.opt("created")
-            dict.has("createdAt") -> dict.opt("createdAt")
-            dict.has("dateAdded") -> dict.opt("dateAdded")
-            dict.has("birthTime") -> dict.opt("birthTime")
-            else -> null
-        }
+        val rawDate = dict.opt("created")?.takeIf { it != JSONObject.NULL }
+            ?: dict.opt("createdAt")?.takeIf { it != JSONObject.NULL }
+            ?: dict.opt("dateAdded")?.takeIf { it != JSONObject.NULL }
+            ?: dict.opt("birthTime")?.takeIf { it != JSONObject.NULL }
         val dateAdded = parseDateToMillis(rawDate)
+
+        val rawLastPlayed = dict.opt("played")?.takeIf { it != JSONObject.NULL }
+            ?: dict.opt("lastPlayed")?.takeIf { it != JSONObject.NULL }
+        val lastPlayed = parseDateToMillis(rawLastPlayed)
 
         return Song(
             id = id,
@@ -145,6 +146,7 @@ class NavidromeClient(
             bitRate = bitRate,
             playCount = playCount,
             dateAdded = dateAdded,
+            lastPlayed = lastPlayed,
             artistId = artistId
         )
     }

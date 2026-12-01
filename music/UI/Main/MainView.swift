@@ -24,26 +24,17 @@ public struct MainView: View {
                         Button {
                             refreshServerData()
                         } label: {
-                            Group {
-                                if #available(macOS 15.0, *) {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .symbolEffect(.rotate, options: .repeating, isActive: isRefreshing)
-                                } else {
-                                    if isRefreshing {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 12, weight: .medium))
-                                    }
-                                }
+                            if #available(macOS 15.0, *) {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .symbolEffect(.rotate, options: .repeating, isActive: isRefreshing)
+                                    .foregroundColor(isRefreshing ? .appleMusicRed : nil)
+                            } else if isRefreshing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
                             }
-                            .foregroundColor(isRefreshing ? .appleMusicRed : .secondary)
-                            .frame(width: 16, height: 16)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                         .disabled(isRefreshing)
                         .keyboardShortcut("r", modifiers: .command)
                         .help(

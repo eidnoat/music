@@ -20,5 +20,6 @@ data class Song(
     val bitRate: Int? = null,
     val playCount: Int = 0,
     val dateAdded: Long? = null,
+    val lastPlayed: Long? = null,
     val artistId: String? = null
 )

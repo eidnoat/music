@@ -206,7 +206,18 @@ fun SettingsView(
                             }
                             if (result.isSuccess) {
                                 val songs = result.getOrThrow()
-                                val entities = songs.map { SongEntity.fromSong(it) }
+                                val existingById = database.songDao().getAllSongsSnapshot().associateBy { it.id }
+                                val entities = songs.map { song ->
+                                    val existing = existingById[song.id]
+                                    val mergedLastPlayed = listOfNotNull(song.lastPlayed, existing?.lastPlayed).maxOrNull()
+                                    val mergedPlayCount = maxOf(song.playCount, existing?.playCount ?: 0)
+                                    SongEntity.fromSong(
+                                        song.copy(
+                                            playCount = mergedPlayCount,
+                                            lastPlayed = mergedLastPlayed
+                                        )
+                                    )
+                                }
                                 database.songDao().replaceAll(entities)
                                 syncMessage = "Synced ${songs.size} tracks successfully!"
                             } else {

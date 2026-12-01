@@ -18,16 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +63,7 @@ import com.afalphy.music.model.Song
 import com.afalphy.music.model.SongSortOption
 import com.afalphy.music.ui.components.ArtistDetailHeader
 import com.afalphy.music.ui.components.MiniPlayerBar
+import com.afalphy.music.ui.components.SongSortDropdownMenu
 import com.afalphy.music.ui.library.AlbumGridView
 import com.afalphy.music.ui.library.ArtistListView
 import com.afalphy.music.ui.library.SongListView
@@ -150,15 +146,7 @@ fun PhoneMainView(
 
     // Sorted Songs
     val sortedSongs = remember(allSongs, songSortOption, sortAscending) {
-        val comparator = when (songSortOption) {
-            SongSortOption.TITLE -> compareBy<Song> { it.title.lowercase() }
-            SongSortOption.ARTIST -> compareBy<Song> { it.artist.lowercase() }
-            SongSortOption.ALBUM -> compareBy<Song> { it.album.lowercase() }
-            SongSortOption.DATE_ADDED -> compareBy<Song> { it.dateAdded ?: 0L }
-            SongSortOption.DURATION -> compareBy<Song> { it.duration }
-            SongSortOption.PLAY_COUNT -> compareBy<Song> { it.playCount }
-        }
-        if (sortAscending) allSongs.sortedWith(comparator) else allSongs.sortedWith(comparator).reversed()
+        songSortOption.sortSongs(allSongs, sortAscending)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -222,135 +210,17 @@ fun PhoneMainView(
                                             )
                                         }
                                     }
-                                    DropdownMenu(
+                                    SongSortDropdownMenu(
                                         expanded = showSortMenu,
-                                        onDismissRequest = { showSortMenu = false }
-                                    ) {
-                                        Text(
-                                            text = "Sort By",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                        )
-                                        SongSortOption.entries.forEach { option ->
-                                            val isSelected = option == songSortOption
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = option.title,
-                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                                        color = if (isSelected) AppleMusicRed else MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                },
-                                                trailingIcon = if (isSelected) {
-                                                    {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = "Selected",
-                                                            tint = AppleMusicRed,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                } else null,
-                                                onClick = {
-                                                    if (option != songSortOption) {
-                                                        val newAscending = if (option == SongSortOption.DATE_ADDED || option == SongSortOption.PLAY_COUNT) {
-                                                            false
-                                                        } else if (songSortOption == SongSortOption.DATE_ADDED || songSortOption == SongSortOption.PLAY_COUNT) {
-                                                            true
-                                                        } else {
-                                                            sortAscending
-                                                        }
-                                                        scope.launch {
-                                                            app.preferences.setSongSort(option, newAscending)
-                                                        }
-                                                    }
-                                                    showSortMenu = false
-                                                }
-                                            )
+                                        currentOption = songSortOption,
+                                        sortAscending = sortAscending,
+                                        onDismiss = { showSortMenu = false },
+                                        onSelectSort = { option, asc ->
+                                            scope.launch {
+                                                app.preferences.setSongSort(option, asc)
+                                            }
                                         }
-
-                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                                        Text(
-                                            text = "Order",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                        )
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "Ascending",
-                                                    fontWeight = if (sortAscending) FontWeight.SemiBold else FontWeight.Normal,
-                                                    color = if (sortAscending) AppleMusicRed else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.ArrowUpward,
-                                                    contentDescription = null,
-                                                    tint = if (sortAscending) AppleMusicRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            trailingIcon = if (sortAscending) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = AppleMusicRed,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            } else null,
-                                            onClick = {
-                                                if (!sortAscending) {
-                                                    scope.launch {
-                                                        app.preferences.setSongSort(songSortOption, true)
-                                                    }
-                                                }
-                                                showSortMenu = false
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "Descending",
-                                                    fontWeight = if (!sortAscending) FontWeight.SemiBold else FontWeight.Normal,
-                                                    color = if (!sortAscending) AppleMusicRed else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.ArrowDownward,
-                                                    contentDescription = null,
-                                                    tint = if (!sortAscending) AppleMusicRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            trailingIcon = if (!sortAscending) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = AppleMusicRed,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            } else null,
-                                            onClick = {
-                                                if (sortAscending) {
-                                                    scope.launch {
-                                                        app.preferences.setSongSort(songSortOption, false)
-                                                    }
-                                                }
-                                                showSortMenu = false
-                                            }
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         },

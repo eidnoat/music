@@ -12,6 +12,9 @@ interface SongDao {
     @Query("SELECT * FROM songs")
     fun getAllSongs(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs")
+    suspend fun getAllSongsSnapshot(): List<SongEntity>
+
     @Query("SELECT * FROM songs WHERE id = :id LIMIT 1")
     suspend fun getSongById(id: String): SongEntity?
 
@@ -32,4 +35,10 @@ interface SongDao {
 
     @Query("UPDATE songs SET playCount = playCount + 1 WHERE id = :songId")
     suspend fun incrementPlayCount(songId: String)
+
+    @Query("UPDATE songs SET lastPlayed = :timestamp WHERE id = :songId")
+    suspend fun updateLastPlayed(songId: String, timestamp: Long)
+
+    @Query("UPDATE songs SET playCount = playCount + 1, lastPlayed = :timestamp WHERE id = :songId")
+    suspend fun incrementPlayCountAndLastPlayed(songId: String, timestamp: Long)
 }
