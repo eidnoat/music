@@ -1,5 +1,6 @@
 package com.afalphy.music.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -117,31 +118,36 @@ private fun OrderMenuItem(
 ) {
     DropdownMenuItem(
         text = {
+            Text(
+                text = label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) AppleMusicRed else MaterialTheme.colorScheme.onSurface
+            )
+        },
+        trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = label,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) AppleMusicRed else MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (selected) AppleMusicRed else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.size(18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = AppleMusicRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         },
-        trailingIcon = if (selected) {
-            {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Selected",
-                    tint = AppleMusicRed,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else null,
         onClick = onClick
     )
 }
