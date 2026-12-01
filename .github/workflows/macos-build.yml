@@ -29,16 +29,16 @@ jobs:
         run: |
           swift test -v
 
-      - name: Build and Package App
+      - name: Build and Package DMG
         run: |
           chmod +x ./build_app.sh
           ./build_app.sh
 
-      - name: Upload Artifact
+      - name: Upload DMG Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: music-macOS-App
-          path: dist/
+          name: music-macOS-DMG
+          path: music.dmg
 
       - name: Release Assets
         if: startsWith(github.ref, 'refs/tags/')
@@ -47,9 +47,9 @@ jobs:
           body: |
             ### 📦 Assets & Installation Guide
 
-            - **`music.zip` (macOS Application Bundle)**
-              - On macOS, a `.app` application is technically a bundle directory structure. It is packaged as `music.zip` to preserve macOS file permissions, extended attributes, and bundle integrity.
-              - **Installation**: Double-click `music.zip` (or let Safari auto-expand it) to get **`Music.app`**. Drag `Music.app` into your `/Applications` folder to start listening.
+            - **`music.dmg` (macOS Disk Image)**
+              - Universal macOS disk image containing **`Music.app`** and an `/Applications` shortcut.
+              - **Installation**: Open `music.dmg` and drag **`Music.app`** into the **`Applications`** folder to start listening.
 
             - **`music.ipa` (iOS & iPadOS Package)**
               - Native universal build supporting both iPhone and iPad with adaptive layouts and multitasking.
@@ -59,6 +59,6 @@ jobs:
               - Native Android build supporting phones, foldables, and tablets with Material 3 adaptive UI.
               - **Installation**: Download and install `music.apk` directly on your Android device.
           files: |
-            music.zip
+            music.dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

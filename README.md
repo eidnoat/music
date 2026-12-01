@@ -18,7 +18,7 @@ A minimalist, distraction-free music player designed for self-hosted Navidrome a
 
 Download the latest pre-built packages from [Releases](https://github.com/eidnoat/music/releases):
 
-- **macOS**: Download `music.zip`, expand it, and move `Music.app` into `/Applications`.
+- **macOS**: Download `music.dmg`, open it, and drag `Music.app` into `/Applications`.
 - **iOS / iPadOS**: Download `music.ipa` and install using AltStore, TrollStore, SideStore, Sideloadly, etc.
 - **Android**: Download `music.apk` and install directly on your phone, foldable, or tablet.
 

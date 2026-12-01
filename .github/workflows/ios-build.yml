@@ -44,9 +44,9 @@ jobs:
           body: |
             ### 📦 Assets & Installation Guide
 
-            - **`music.zip` (macOS Application Bundle)**
-              - On macOS, a `.app` application is technically a bundle directory structure. It is packaged as `music.zip` to preserve macOS file permissions, extended attributes, and bundle integrity.
-              - **Installation**: Double-click `music.zip` (or let Safari auto-expand it) to get **`Music.app`**. Drag `Music.app` into your `/Applications` folder to start listening.
+            - **`music.dmg` (macOS Disk Image)**
+              - Native macOS disk image containing **`Music.app`** and an `/Applications` shortcut.
+              - **Installation**: Open `music.dmg` and drag **`Music.app`** into the **`Applications`** folder to start listening.
 
             - **`music.ipa` (iOS & iPadOS Package)**
               - Native universal build supporting both iPhone and iPad with adaptive layouts and multitasking.

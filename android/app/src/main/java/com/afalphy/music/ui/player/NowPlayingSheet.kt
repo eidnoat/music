@@ -1,12 +1,16 @@
 package com.afalphy.music.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +79,8 @@ import kotlin.math.roundToInt
 @Composable
 fun NowPlayingSheet(
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isModalCard: Boolean = false
 ) {
     val player = MusicApplication.instance.playerController
     val currentSong by player.currentSong.collectAsState()
@@ -94,6 +100,15 @@ fun NowPlayingSheet(
     var scrubTimeMs by remember { mutableFloatStateOf(0f) }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    val animatedDragOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = if (isDragging) snap() else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "sheetDragOffset"
+    )
 
     val song = currentSong ?: return
 
@@ -108,16 +123,18 @@ fun NowPlayingSheet(
         label = "coverScale"
     )
 
+    // Stationary outer container receives vertical drag gestures so moving the card never shifts pointer coordinates.
     Box(
         modifier = modifier
             .fillMaxSize()
-            .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
+                    onDragStart = { isDragging = true },
                     onVerticalDrag = { _, dragAmount ->
                         dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                     },
                     onDragEnd = {
+                        isDragging = false
                         if (dragOffsetY > 160f) {
                             onDismiss()
                         } else {
@@ -125,30 +142,61 @@ fun NowPlayingSheet(
                         }
                     },
                     onDragCancel = {
+                        isDragging = false
                         dragOffsetY = 0f
                     }
                 )
             }
-            .background(MaterialTheme.colorScheme.surface)
     ) {
-        Column(
+        val cardShape = if (isModalCard) RoundedCornerShape(24.dp) else RectangleShape
+        Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 8.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .offset { IntOffset(0, animatedDragOffsetY.roundToInt().coerceAtLeast(0)) }
+                .then(if (isModalCard) Modifier.shadow(elevation = 24.dp, shape = cardShape) else Modifier)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = cardShape,
+            color = MaterialTheme.colorScheme.surface
         ) {
-            // Drag handle grabber bar
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(width = 36.dp, height = 5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-            )
+                    .fillMaxSize()
+                    .then(
+                        if (isModalCard) {
+                            Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
+                        } else {
+                            Modifier
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 24.dp)
+                                .padding(top = 8.dp, bottom = 20.dp)
+                        }
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Drag handle grabber bar
+                Box(
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        )
+                        .padding(vertical = 6.dp, horizontal = 24.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    )
+                }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
             // Center Artwork or Lyrics
             Box(
@@ -417,6 +465,7 @@ fun NowPlayingSheet(
                         contentDescription = "Queue",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    }
                 }
             }
         }

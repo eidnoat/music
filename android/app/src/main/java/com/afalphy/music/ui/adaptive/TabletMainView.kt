@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -478,34 +479,26 @@ fun TabletMainView(
             onDismissRequest = { isShowingNowPlayingModal = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Surface(
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxHeight(0.92f)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .shadow(elevation = 24.dp, shape = RoundedCornerShape(24.dp)),
-                color = MaterialTheme.colorScheme.surface
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { isShowingNowPlayingModal = false }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    NowPlayingSheet(
-                        onDismiss = { isShowingNowPlayingModal = false }
-                    )
-                    IconButton(
-                        onClick = { isShowingNowPlayingModal = false },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(16.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                NowPlayingSheet(
+                    onDismiss = { isShowingNowPlayingModal = false },
+                    isModalCard = true,
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxHeight(0.92f)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                )
             }
         }
     }

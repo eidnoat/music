@@ -30,14 +30,22 @@ public struct iOSNowPlayingView: View {
     }
     
     private var dismissDragGesture: some Gesture {
-        DragGesture(minimumDistance: 4)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { value in
                 guard !isScrubbing && !isDismissing else { return }
                 // Respond to downward pull where vertical motion dominates
                 if value.translation.height > 0 && value.translation.height > abs(value.translation.width) * 0.8 {
-                    dragOffset = value.translation.height
-                } else if value.translation.height < 0 && dragOffset > 0 {
-                    dragOffset = max(0, dragOffset + value.translation.height)
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        dragOffset = value.translation.height
+                    }
+                } else if value.translation.height <= 0 && dragOffset > 0 {
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        dragOffset = 0
+                    }
                 }
             }
             .onEnded { value in
@@ -51,7 +59,7 @@ public struct iOSNowPlayingView: View {
                     closeView()
                 } else {
                     // Apple-native bouncy interactive spring rebound
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
                         dragOffset = 0
                     }
                 }
@@ -73,7 +81,18 @@ public struct iOSNowPlayingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .shadow(color: .black.opacity(dragOffset > 0 ? 0.3 : 0), radius: 25, x: 0, y: -6)
+            .overlay(alignment: .top) {
+                if dragOffset > 0 {
+                    LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.18)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 16)
+                    .offset(y: -16)
+                    .allowsHitTesting(false)
+                }
+            }
             .offset(y: max(0, dragOffset))
             .onAppear {
                 KeyboardHelper.dismiss()

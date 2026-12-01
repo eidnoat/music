@@ -34,25 +34,27 @@ public struct LyricsView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(line.text)
-                                            .font(.system(size: isActive ? 20 : 17, weight: isActive ? .bold : .medium))
-                                            .foregroundColor(isActive ? .appleMusicRed : .primary.opacity(0.45))
+                                            .font(.system(size: 19, weight: isActive ? .bold : .medium))
+                                            .foregroundColor(isActive ? .appleMusicRed : .primary.opacity(0.42))
                                             .multilineTextAlignment(.leading)
                                             .lineSpacing(4)
 
                                         ForEach(line.translates, id: \.self) { translation in
                                             Text(translation)
-                                                .font(.system(size: isActive ? 15 : 14, weight: isActive ? .semibold : .regular))
+                                                .font(.system(size: 14, weight: isActive ? .semibold : .regular))
                                                 .foregroundColor(isActive ? .appleMusicRed.opacity(0.85) : .secondary.opacity(0.7))
                                                 .multilineTextAlignment(.leading)
                                         }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 2)
+                                    .padding(.trailing, 24)
+                                    .scaleEffect(isActive ? 1.12 : 0.96, anchor: .leading)
+                                    .padding(.vertical, isActive ? 4 : 1)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .id(line.id)
-                                .animation(.easeInOut(duration: 0.22), value: activeIndex)
+                                .animation(.spring(response: 0.34, dampingFraction: 0.78), value: activeIndex)
                             }
                         }
                         .padding(.horizontal, 24)

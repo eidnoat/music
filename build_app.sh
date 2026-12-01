@@ -34,19 +34,21 @@ codesign --force --deep --sign - \
   --entitlements music/Resources/music.entitlements \
   "$APP_NAME"
 
-# Prepare distribution directory (retaining root Music.app bundle structure for CI artifact zip)
-DIST_DIR="dist"
-rm -rf "$DIST_DIR"
-mkdir -p "$DIST_DIR"
-ditto "$APP_NAME" "$DIST_DIR/$APP_NAME"
+# Package into DMG
+echo "==> Packaging into DMG image..."
+STAGING_DIR="dmg_staging"
+DMG_NAME="music.dmg"
+rm -rf "$STAGING_DIR" "$DMG_NAME" Music.dmg dist
+mkdir -p "$STAGING_DIR"
+ditto "$APP_NAME" "$STAGING_DIR/$APP_NAME"
+ln -s /Applications "$STAGING_DIR/Applications"
 
-# Generate local zip archive (using ditto to preserve macOS permissions, attributes, and resource forks)
-ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" music.zip
-cp music.zip Music.zip 2>/dev/null || true
+hdiutil create -volname "Music" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_NAME"
+rm -rf "$STAGING_DIR"
+cp "$DMG_NAME" Music.dmg 2>/dev/null || true
 
 echo "=========================================="
 echo "==> Build successful!"
 echo "  1. App bundle: $APP_NAME"
-echo "  2. Output dir: $DIST_DIR/$APP_NAME"
-echo "  3. Zip archive: music.zip (and Music.zip)"
+echo "  2. DMG image:  $DMG_NAME (and Music.dmg)"
 echo "=========================================="
