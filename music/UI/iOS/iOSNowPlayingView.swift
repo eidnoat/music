@@ -29,6 +29,35 @@ public struct iOSNowPlayingView: View {
         }
     }
     
+    private var dismissDragGesture: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                guard !isScrubbing && !isDismissing else { return }
+                // Respond to downward pull where vertical motion dominates
+                if value.translation.height > 0 && value.translation.height > abs(value.translation.width) * 0.8 {
+                    dragOffset = value.translation.height
+                } else if value.translation.height < 0 && dragOffset > 0 {
+                    dragOffset = max(0, dragOffset + value.translation.height)
+                }
+            }
+            .onEnded { value in
+                guard !isScrubbing && !isDismissing else { return }
+                let velocity = value.predictedEndTranslation.height - value.translation.height
+                let isFlick = value.translation.height > 40 && velocity > 120
+                let isDraggedPastThreshold = dragOffset > 130 || value.predictedEndTranslation.height > 250
+                
+                if isFlick || isDraggedPastThreshold {
+                    isDismissing = true
+                    closeView()
+                } else {
+                    // Apple-native bouncy interactive spring rebound
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+    
     public var body: some View {
         GeometryReader { geometry in
             let isLandscape = geometry.size.width > geometry.size.height && geometry.size.width >= 600
@@ -46,34 +75,6 @@ public struct iOSNowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .shadow(color: .black.opacity(dragOffset > 0 ? 0.3 : 0), radius: 25, x: 0, y: -6)
             .offset(y: max(0, dragOffset))
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { value in
-                        guard !isScrubbing && !isDismissing else { return }
-                        // Respond to downward pull where vertical motion dominates
-                        if value.translation.height > 0 && value.translation.height > abs(value.translation.width) * 0.8 {
-                            dragOffset = value.translation.height
-                        } else if value.translation.height < 0 && dragOffset > 0 {
-                            dragOffset = max(0, dragOffset + value.translation.height)
-                        }
-                    }
-                    .onEnded { value in
-                        guard !isScrubbing && !isDismissing else { return }
-                        let velocity = value.predictedEndTranslation.height - value.translation.height
-                        let isFlick = value.translation.height > 40 && velocity > 120
-                        let isDraggedPastThreshold = dragOffset > 130 || value.predictedEndTranslation.height > 250
-                        
-                        if isFlick || isDraggedPastThreshold {
-                            isDismissing = true
-                            closeView()
-                        } else {
-                            // Apple-native bouncy interactive spring rebound
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) {
-                                dragOffset = 0
-                            }
-                        }
-                    }
-            )
             .onAppear {
                 KeyboardHelper.dismiss()
                 dragOffset = 0
@@ -107,11 +108,11 @@ public struct iOSNowPlayingView: View {
     private func topHeaderPadding(geometry: GeometryProxy) -> CGFloat {
         let safeTop = max(geometry.safeAreaInsets.top, windowSafeAreaInsets.top)
         if UIDevice.current.userInterfaceIdiom == .pad {
-            // iPadOS: status bar is ~24pt, place header nicely below status bar with comfortable clearance
-            return max(safeTop, 24) + 16
+            // iPadOS: status bar is ~24pt, place grabber cleanly below status bar
+            return max(safeTop, 24) + 6
         } else {
-            // iOS: Dynamic Island / notch is ~47-59pt, place header cleanly below the status bar clock / Dynamic Island
-            return max(safeTop, 48) + 16
+            // iOS: Dynamic Island / notch is ~47-59pt, place grabber cleanly below Dynamic Island
+            return max(safeTop, 48) + 4
         }
     }
     
@@ -123,7 +124,7 @@ public struct iOSNowPlayingView: View {
     // MARK: - Portrait Layout
     private func portraitLayout(geometry: GeometryProxy) -> some View {
         VStack(spacing: 0) {
-            // Top Bar: Drag indicator & dismiss chevron (full width)
+            // Top Bar: Centered drag grabber handle (full width)
             headerBar
                 .padding(.top, topHeaderPadding(geometry: geometry))
             
@@ -137,35 +138,42 @@ public struct iOSNowPlayingView: View {
                         .transition(.opacity)
                 } else {
                     artworkView(maxSize: min(geometry.size.width - 64, geometry.size.height * 0.40, 380))
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(dismissDragGesture)
                         .transition(.scale(scale: 0.95).combined(with: .opacity))
                 }
                 
-                Spacer(minLength: 12)
-                
-                // Metadata
-                metadataView
-                    .padding(.horizontal, 28)
-                
-                // Scrubber Bar
-                scrubberView
-                    .padding(.horizontal, 28)
-                    .padding(.top, 12)
-                
-                // Primary Controls (Shuffle, Prev, Play/Pause, Next, Repeat)
-                controlsView
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-                
-                // Volume Slider
-                volumeView
-                    .padding(.horizontal, 28)
-                    .padding(.top, 16)
-                
-                // Bottom Accessories (Lyrics toggle, Queue toggle)
-                bottomAccessories
-                    .padding(.horizontal, 32)
-                    .padding(.top, 16)
-                    .padding(.bottom, bottomBarPadding(geometry: geometry))
+                VStack(spacing: 0) {
+                    Spacer(minLength: 12)
+                    
+                    // Metadata
+                    metadataView
+                        .padding(.horizontal, 28)
+                    
+                    // Scrubber Bar
+                    scrubberView
+                        .padding(.horizontal, 28)
+                        .padding(.top, 12)
+                    
+                    // Primary Controls (Shuffle, Prev, Play/Pause, Next, Repeat)
+                    controlsView
+                        .padding(.horizontal, 24)
+                        .padding(.top, 16)
+                    
+                    // Volume Slider
+                    volumeView
+                        .padding(.horizontal, 28)
+                        .padding(.top, 16)
+                    
+                    // Bottom Accessories (Lyrics toggle, Queue toggle)
+                    bottomAccessories
+                        .padding(.horizontal, 32)
+                        .padding(.top, 16)
+                        .padding(.bottom, bottomBarPadding(geometry: geometry))
+                }
+                .contentShape(Rectangle())
+                .simultaneousGesture(dismissDragGesture)
             }
             .frame(maxWidth: 560)
         }
@@ -189,6 +197,9 @@ public struct iOSNowPlayingView: View {
                     } else {
                         let artSize = min(geometry.size.height * 0.65, geometry.size.width * 0.42, 480)
                         artworkView(maxSize: artSize)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(dismissDragGesture)
                             .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
                     Spacer()
@@ -221,6 +232,8 @@ public struct iOSNowPlayingView: View {
                     Spacer()
                 }
                 .frame(maxWidth: min(geometry.size.width * 0.46, 500))
+                .contentShape(Rectangle())
+                .simultaneousGesture(dismissDragGesture)
             }
             .padding(.horizontal, 32)
             .padding(.bottom, bottomBarPadding(geometry: geometry))
@@ -231,21 +244,19 @@ public struct iOSNowPlayingView: View {
     // MARK: - Header
     private var headerBar: some View {
         HStack {
-            Button {
-                closeView()
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            
+            Spacer()
+            Capsule()
+                .fill(Color.secondary.opacity(0.4))
+                .frame(width: 38, height: 5)
             Spacer()
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
+        .onTapGesture {
+            closeView()
+        }
+        .simultaneousGesture(dismissDragGesture)
     }
     
     // MARK: - Artwork
