@@ -24,7 +24,7 @@ public struct LyricsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: true) {
+                    ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 18) {
                             ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                                 let isActive = (index == activeIndex)
@@ -73,10 +73,21 @@ public struct LyricsView: View {
                             scrollToCurrentLine(proxy: proxy, animated: false)
                         }
                     }
+                    .mask(
+                        LinearGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.08),
+                                .init(color: .black, location: 0.90),
+                                .init(color: .clear, location: 1.0)
+                            ]),
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                 }
             }
         }
-        .background(.ultraThinMaterial)
         .onAppear {
             let current = AudioPlayerEngine.shared.parsedLyrics
             lyrics = current

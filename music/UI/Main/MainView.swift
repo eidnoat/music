@@ -69,6 +69,7 @@ public struct MainView: View {
                     Divider()
                     LyricsView()
                         .frame(width: sidePanelWidth)
+                        .background(.ultraThinMaterial)
                         .transition(.move(edge: .trailing))
                 }
                 
