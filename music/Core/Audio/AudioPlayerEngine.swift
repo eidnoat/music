@@ -242,8 +242,13 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     }
 
     private func makePlayerItem(for url: URL) -> AVPlayerItem {
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        return AVPlayerItem(asset: asset)
+        // Only force precise pre-indexing on local files; on remote HTTP streams it forces
+        // AVURLAsset to scan/download the entire track before becoming readyToPlay, causing timeouts.
+        if url.isFileURL {
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            return AVPlayerItem(asset: asset)
+        }
+        return AVPlayerItem(url: url)
     }
 
     private func flushCurrentPlayerItem() {
