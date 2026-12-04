@@ -22,19 +22,26 @@ public struct iOSNowPlayingView: View {
     }
     
     private func closeView() {
-        if let onDismiss = onDismiss {
-            onDismiss()
-        } else {
-            dismiss()
+        guard !isDismissing else { return }
+        isDismissing = true
+        let screenHeight = UIScreen.main.bounds.height
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
+            dragOffset = max(screenHeight, 900)
+        } completion: {
+            if let onDismiss = onDismiss {
+                onDismiss()
+            } else {
+                dismiss()
+            }
         }
     }
     
     private var dismissDragGesture: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
                 guard !isScrubbing && !isDismissing else { return }
                 // Respond to downward pull where vertical motion dominates
-                if value.translation.height > 0 && value.translation.height > abs(value.translation.width) * 0.8 {
+                if value.translation.height > 0 && value.translation.height > abs(value.translation.width) * 0.85 {
                     var transaction = Transaction(animation: nil)
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
@@ -51,11 +58,10 @@ public struct iOSNowPlayingView: View {
             .onEnded { value in
                 guard !isScrubbing && !isDismissing else { return }
                 let velocity = value.predictedEndTranslation.height - value.translation.height
-                let isFlick = value.translation.height > 40 && velocity > 120
-                let isDraggedPastThreshold = dragOffset > 130 || value.predictedEndTranslation.height > 250
+                let isFlick = value.translation.height > 36 && velocity > 110
+                let isDraggedPastThreshold = dragOffset > 120 || value.predictedEndTranslation.height > 240
                 
                 if isFlick || isDraggedPastThreshold {
-                    isDismissing = true
                     closeView()
                 } else {
                     // Apple-native bouncy interactive spring rebound
@@ -81,19 +87,6 @@ public struct iOSNowPlayingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                if dragOffset > 0 {
-                    LinearGradient(
-                        colors: [Color.clear, Color.black.opacity(0.18)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 16)
-                    .offset(y: -16)
-                    .allowsHitTesting(false)
-                }
-            }
-            .offset(y: max(0, dragOffset))
             .onAppear {
                 KeyboardHelper.dismiss()
                 dragOffset = 0
@@ -104,6 +97,26 @@ public struct iOSNowPlayingView: View {
                 isDismissing = false
             }
         }
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: dragOffset > 0 ? 28 : 0,
+                topTrailingRadius: dragOffset > 0 ? 28 : 0,
+                style: .continuous
+            )
+        )
+        .overlay(alignment: .top) {
+            if dragOffset > 0 {
+                LinearGradient(
+                    colors: [Color.clear, Color.black.opacity(0.18)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 16)
+                .offset(y: -16)
+                .allowsHitTesting(false)
+            }
+        }
+        .offset(y: max(0, dragOffset))
         .sheet(isPresented: $showQueue) {
             iOSQueueSheet()
         }
@@ -128,10 +141,10 @@ public struct iOSNowPlayingView: View {
         let safeTop = max(geometry.safeAreaInsets.top, windowSafeAreaInsets.top)
         if UIDevice.current.userInterfaceIdiom == .pad {
             // iPadOS: status bar is ~24pt, place grabber cleanly below status bar
-            return max(safeTop, 24) + 6
+            return max(safeTop, 24)
         } else {
-            // iOS: Dynamic Island / notch is ~47-59pt, place grabber cleanly below Dynamic Island
-            return max(safeTop, 48) + 4
+            // iOS: keep grabber compactly positioned below Dynamic Island / notch
+            return max(safeTop - 6, 16)
         }
     }
     
@@ -270,7 +283,8 @@ public struct iOSNowPlayingView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
         .contentShape(Rectangle())
         .onTapGesture {
             closeView()

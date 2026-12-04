@@ -88,9 +88,7 @@ public struct iPadMainView: View {
             // Full-screen Now Playing Overlay preserving underlying iPad UI visibility during swipe down
             if isShowingNowPlayingModal {
                 iOSNowPlayingView(onDismiss: {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        isShowingNowPlayingModal = false
-                    }
+                    isShowingNowPlayingModal = false
                 })
                 .id("ipad_now_playing_\(nowPlayingPresentationID)")
                 .ignoresSafeArea()

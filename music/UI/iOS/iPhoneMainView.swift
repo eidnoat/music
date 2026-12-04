@@ -48,7 +48,12 @@ public struct iPhoneMainView: View {
                 NavigationStack {
                     searchContent
                         .navigationTitle("Search")
-                        .searchable(text: $searchText, prompt: "Songs, Artists, Albums")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .searchable(
+                            text: $searchText,
+                            placement: .navigationBarDrawer(displayMode: .always),
+                            prompt: "Songs, Artists, Albums"
+                        )
                         .onSubmit(of: .search) {
                             KeyboardHelper.dismiss()
                         }
@@ -86,9 +91,7 @@ public struct iPhoneMainView: View {
             // Full-screen Now Playing Overlay preserving underlying view visibility during swipe down
             if isShowingNowPlaying {
                 iOSNowPlayingView(onDismiss: {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        isShowingNowPlaying = false
-                    }
+                    isShowingNowPlaying = false
                 })
                 .id("ios_now_playing_\(nowPlayingPresentationID)")
                 .ignoresSafeArea()

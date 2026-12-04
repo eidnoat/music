@@ -25,7 +25,7 @@ public struct LyricsView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 18) {
                             ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                                 let isActive = (index == activeIndex)
 
@@ -48,8 +48,8 @@ public struct LyricsView: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.trailing, 24)
-                                    .scaleEffect(isActive ? 1.12 : 0.96, anchor: .leading)
-                                    .padding(.vertical, isActive ? 4 : 1)
+                                    .scaleEffect(isActive ? 1.08 : 0.98, anchor: .leading)
+                                    .padding(.vertical, 2)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)

@@ -212,21 +212,19 @@ public final class LyricsService {
     }
     
     /// Finds the currently active lyric line index for given playback position.
-    /// Includes a subtle 0.15s lead time for natural reading anticipation and smooth scroll synchronization.
     /// The `lines` are expected to already have the LRC `[offset:]` folded into their `start` timestamps by `parse`,
     /// so no additional offset is applied here.
     public func activeLineIndex(in lines: [LyricLine], position: TimeInterval) -> Int {
-        let adjustedPos = position + 0.15
-        if adjustedPos < 0 || lines.isEmpty { return -1 }
+        if position < 0 || lines.isEmpty { return -1 }
         
         // Before the first line begins
-        if adjustedPos < lines[0].start {
+        if position < lines[0].start {
             return -1
         }
         
         var activeIndex = -1
         for (i, line) in lines.enumerated() {
-            if adjustedPos >= line.start {
+            if position >= line.start {
                 activeIndex = i
             } else {
                 break

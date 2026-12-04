@@ -37,6 +37,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     private let playQueue = PlayQueueManager.shared
     private var scrobbledCurrentSong = false
     private var isSeeking = false
+    private var seekGeneration = 0
     private var itemStatusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var playerTimeControlObservation: NSKeyValueObservation?
@@ -116,6 +117,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             triggerScrobbleAndPlayCount(for: previousSong)
         }
         
+        self.seekGeneration += 1
         self.isSeeking = false
         self.currentSong = song
         self.currentTime = 0
@@ -271,6 +273,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
         
+        self.seekGeneration += 1
+        self.isSeeking = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         
@@ -290,6 +294,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
         
+        self.seekGeneration += 1
+        self.isSeeking = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         
@@ -323,6 +329,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         #if os(iOS)
         self.wasPlayingBeforeInterruption = false
         #endif
+        self.seekGeneration += 1
+        self.isSeeking = false
         player.pause()
         self.status = .paused
         NowPlayingManager.shared.updateNowPlaying(
@@ -371,14 +379,23 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         let cmTime = CMTime(seconds: targetSeconds, preferredTimescale: 1000)
         let wasPlaying = (self.status == .playing)
         
+        self.seekGeneration += 1
+        let currentGeneration = self.seekGeneration
         self.isSeeking = true
         self.currentTime = targetSeconds
         self.updateLyricsActiveIndex()
         
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.currentTime = targetSeconds
+                guard let self = self, self.seekGeneration == currentGeneration else { return }
+                let actualSeconds = CMTimeGetSeconds(self.player.currentTime())
+                let resolvedTime: TimeInterval
+                if !actualSeconds.isNaN && actualSeconds.isFinite && actualSeconds >= 0 {
+                    resolvedTime = actualSeconds
+                } else {
+                    resolvedTime = targetSeconds
+                }
+                self.currentTime = resolvedTime
                 self.updateLyricsActiveIndex()
                 self.isSeeking = false
                 if wasPlaying {
@@ -388,7 +405,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 NowPlayingManager.shared.updateNowPlaying(
                     song: self.currentSong,
                     playbackRate: wasPlaying ? 1.0 : 0.0,
-                    currentTime: targetSeconds
+                    currentTime: resolvedTime
                 )
             }
         }
@@ -529,6 +546,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         timeControlObservation = nil
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
+        self.seekGeneration += 1
+        self.isSeeking = false
         player.pause()
         player.replaceCurrentItem(with: nil) // Explicitly flush and release CoreMedia audio buffers
         self.status = .stopped

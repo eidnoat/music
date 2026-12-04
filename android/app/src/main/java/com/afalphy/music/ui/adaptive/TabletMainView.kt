@@ -3,6 +3,7 @@ package com.afalphy.music.ui.adaptive
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -62,6 +63,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.afalphy.music.MusicApplication
+import com.afalphy.music.R
 import com.afalphy.music.data.api.NavidromeArtist
 import com.afalphy.music.model.Album
 import com.afalphy.music.model.Artist
@@ -184,23 +189,19 @@ fun TabletMainView(
                     modifier = Modifier.statusBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = AppleMusicRed,
-                        shadowElevation = 4.dp,
+                    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    Image(
+                        painter = painterResource(
+                            id = if (isDarkTheme) R.drawable.ic_app_icon_dark else R.drawable.ic_app_icon_light
+                        ),
+                        contentDescription = "App Icon",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .padding(top = 12.dp, bottom = 12.dp)
                             .size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = "Logo",
-                                tint = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                            .shadow(elevation = 4.dp, shape = RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                    )
                 }
             },
             modifier = Modifier
@@ -477,11 +478,16 @@ fun TabletMainView(
     if (isShowingNowPlayingModal) {
         Dialog(
             onDismissRequest = { isShowingNowPlayingModal = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -494,9 +500,7 @@ fun TabletMainView(
                     isModalCard = true,
                     modifier = Modifier
                         .widthIn(max = 720.dp)
-                        .fillMaxHeight(0.92f)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .fillMaxHeight(0.86f)
                         .padding(horizontal = 24.dp, vertical = 16.dp)
                 )
             }
