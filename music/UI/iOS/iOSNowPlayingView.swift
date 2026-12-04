@@ -73,50 +73,56 @@ public struct iOSNowPlayingView: View {
     }
     
     public var body: some View {
-        GeometryReader { geometry in
-            let isLandscape = geometry.size.width > geometry.size.height && geometry.size.width >= 600
-            
-            ZStack {
-                // Background subtle blur/tint
-                Color.platformWindowBackground.ignoresSafeArea()
+        let backdropOpacity: Double = dragOffset > 0
+            ? max(0, 0.16 * (1.0 - min(Double(dragOffset) / 500.0, 1.0)))
+            : 0
+
+        ZStack {
+            if dragOffset > 0 {
+                Color.black.opacity(backdropOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+
+            GeometryReader { geometry in
+                let isLandscape = geometry.size.width > geometry.size.height && geometry.size.width >= 600
                 
-                if isLandscape {
-                    landscapeLayout(geometry: geometry)
-                } else {
-                    portraitLayout(geometry: geometry)
+                ZStack {
+                    // Background subtle blur/tint
+                    Color.platformWindowBackground.ignoresSafeArea()
+                    
+                    if isLandscape {
+                        landscapeLayout(geometry: geometry)
+                    } else {
+                        portraitLayout(geometry: geometry)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                    KeyboardHelper.dismiss()
+                    dragOffset = 0
+                    isDismissing = false
+                }
+                .onDisappear {
+                    dragOffset = 0
+                    isDismissing = false
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear {
-                KeyboardHelper.dismiss()
-                dragOffset = 0
-                isDismissing = false
-            }
-            .onDisappear {
-                dragOffset = 0
-                isDismissing = false
-            }
-        }
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: dragOffset > 0 ? 28 : 0,
-                topTrailingRadius: dragOffset > 0 ? 28 : 0,
-                style: .continuous
-            )
-        )
-        .overlay(alignment: .top) {
-            if dragOffset > 0 {
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.18)],
-                    startPoint: .top,
-                    endPoint: .bottom
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: dragOffset > 0 ? 28 : 0,
+                    topTrailingRadius: dragOffset > 0 ? 28 : 0,
+                    style: .continuous
                 )
-                .frame(height: 16)
-                .offset(y: -16)
-                .allowsHitTesting(false)
-            }
+            )
+            .shadow(
+                color: Color.black.opacity(dragOffset > 0 ? 0.16 : 0),
+                radius: 20,
+                x: 0,
+                y: -2
+            )
+            .offset(y: max(0, dragOffset))
         }
-        .offset(y: max(0, dragOffset))
         .sheet(isPresented: $showQueue) {
             iOSQueueSheet()
         }
