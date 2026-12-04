@@ -1,15 +1,13 @@
 #if os(macOS)
-import AppKit
-import QuartzCore
 import SwiftUI
 
 public struct MainView: View {
     @ObservedObject var nav = NavigationCoordinator.shared
     @State private var showLyrics: Bool = false
     @State private var showQueue: Bool = false
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     
     @ObservedObject var storage = StorageManager.shared
-    @ObservedObject var themeManager = ThemeManager.shared
     @State private var isRefreshing: Bool = false
     
     public init() {}
@@ -17,7 +15,7 @@ public struct MainView: View {
     private let sidePanelWidth: CGFloat = 260
     
     public var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView(selection: $nav.selectedSidebarItem)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
                 .toolbar {
@@ -25,8 +23,16 @@ public struct MainView: View {
                         Button {
                             refreshServerData()
                         } label: {
-                            SmoothRotatingRefreshIcon(isRefreshing: isRefreshing)
+                            if isRefreshing {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .symbolEffect(.rotate, options: .repeating, isActive: true)
+                                    .foregroundStyle(Color.appleMusicRed)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .symbolEffectsRemoved()
+                            }
                         }
+                        .id(isRefreshing)
                         .disabled(isRefreshing)
                         .keyboardShortcut("r", modifiers: .command)
                         .help(
@@ -73,43 +79,36 @@ public struct MainView: View {
                         .transition(.move(edge: .trailing))
                 }
             }
+            .navigationSplitViewColumnWidth(min: 600, ideal: 860)
             .safeAreaInset(edge: .bottom) {
                 BottomPlayerBar(
                     showLyrics: $showLyrics,
                     showQueue: $showQueue
                 )
             }
-            .toolbar {
-                ToolbarItem {
-                    Spacer()
-                }
-            }
             .searchable(text: $nav.searchText, placement: .toolbar, prompt: "Search songs, artists, or albums")
-        }
-        .navigationTitle("Music")
-        .tint(Color.appleMusicRed)
-        .accentColor(Color.appleMusicRed)
-        .preferredColorScheme(themeManager.effectiveColorScheme)
-        .onChange(of: nav.searchText) { _, newQuery in
-            if !newQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                if nav.selectedSidebarItem == .settings {
-                    nav.selectedSidebarItem = .songs
+            .navigationTitle("Music")
+            .onChange(of: nav.searchText) { _, newQuery in
+                if !newQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if nav.selectedSidebarItem == .settings {
+                        nav.selectedSidebarItem = .songs
+                    }
                 }
             }
-        }
-        .onChange(of: showLyrics) { _, isShown in
-            if isShown { showQueue = false }
-        }
-        .onChange(of: showQueue) { _, isShown in
-            if isShown { showLyrics = false }
-        }
-        .task {
-            // Auto-refresh Navidrome tracks if configured and any tracks are missing dateAdded
-            if NavidromeClient.shared.hasValidCredentials &&
-                storage.songs.contains(where: { $0.dateAdded == nil }) {
-                if let songs = try? await NavidromeClient.shared.getAllSongs(), !songs.isEmpty {
-                    await MainActor.run {
-                        storage.upsertSongs(songs)
+            .onChange(of: showLyrics) { _, isShown in
+                if isShown { showQueue = false }
+            }
+            .onChange(of: showQueue) { _, isShown in
+                if isShown { showLyrics = false }
+            }
+            .task {
+                // Auto-refresh Navidrome tracks if configured and any tracks are missing dateAdded
+                if NavidromeClient.shared.hasValidCredentials &&
+                    storage.songs.contains(where: { $0.dateAdded == nil }) {
+                    if let songs = try? await NavidromeClient.shared.getAllSongs(), !songs.isEmpty {
+                        await MainActor.run {
+                            storage.upsertSongs(songs)
+                        }
                     }
                 }
             }
@@ -129,20 +128,28 @@ public struct MainView: View {
             do {
                 let songs = try await NavidromeClient.shared.getAllSongs()
                 let elapsed = Date().timeIntervalSince(startTime)
-                if elapsed < 0.8 {
-                    try? await Task.sleep(nanoseconds: UInt64((0.8 - elapsed) * 1_000_000_000))
+                if elapsed < 1.0 {
+                    try? await Task.sleep(nanoseconds: UInt64((1.0 - elapsed) * 1_000_000_000))
                 }
                 await MainActor.run {
                     storage.upsertSongs(songs)
-                    self.isRefreshing = false
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        self.isRefreshing = false
+                    }
                 }
             } catch {
                 let elapsed = Date().timeIntervalSince(startTime)
-                if elapsed < 0.8 {
-                    try? await Task.sleep(nanoseconds: UInt64((0.8 - elapsed) * 1_000_000_000))
+                if elapsed < 1.0 {
+                    try? await Task.sleep(nanoseconds: UInt64((1.0 - elapsed) * 1_000_000_000))
                 }
                 await MainActor.run {
-                    self.isRefreshing = false
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        self.isRefreshing = false
+                    }
                 }
             }
         }
@@ -239,113 +246,6 @@ public struct QueueSideView: View {
                 isPlaying = playing
             }
         }
-    }
-}
-
-private struct SmoothRotatingRefreshIcon: NSViewRepresentable {
-    let isRefreshing: Bool
-
-    func makeNSView(context: Context) -> RotatingImageContainerView {
-        RotatingImageContainerView()
-    }
-
-    func updateNSView(_ nsView: RotatingImageContainerView, context: Context) {
-        nsView.setRefreshing(isRefreshing)
-    }
-}
-
-private final class RotatingImageContainerView: NSView {
-    private let imageView = NSImageView()
-    private var isCurrentlyRefreshing = false
-    private var animationGeneration = 0
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: 20, height: 20)
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-
-        imageView.wantsLayer = true
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        imageView.image = NSImage(
-            systemSymbolName: "arrow.triangle.2.circlepath",
-            accessibilityDescription: "Refresh"
-        )?.withSymbolConfiguration(config)
-        imageView.imageScaling = .scaleProportionallyDown
-        addSubview(imageView)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layout() {
-        super.layout()
-        let b = bounds
-        imageView.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        imageView.layer?.position = CGPoint(x: b.midX, y: b.midY)
-        imageView.bounds = b
-    }
-
-    func setRefreshing(_ refreshing: Bool) {
-        guard refreshing != isCurrentlyRefreshing else { return }
-        isCurrentlyRefreshing = refreshing
-        animationGeneration += 1
-        let gen = animationGeneration
-
-        if refreshing {
-            imageView.contentTintColor = NSColor(Color.appleMusicRed)
-            imageView.layer?.removeAnimation(forKey: "spin")
-            imageView.layer?.removeAnimation(forKey: "finishSpin")
-
-            let anim = CABasicAnimation(keyPath: "transform.rotation.z")
-            anim.fromValue = 0.0
-            anim.toValue = -2.0 * Double.pi
-            anim.duration = 0.9
-            anim.repeatCount = .infinity
-            anim.isRemovedOnCompletion = false
-            imageView.layer?.add(anim, forKey: "spin")
-        } else {
-            let currentAngle = (imageView.layer?.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double) ?? 0.0
-            var normalized = currentAngle.truncatingRemainder(dividingBy: 2.0 * Double.pi)
-            if normalized > 0 { normalized -= 2.0 * Double.pi }
-
-            if abs(normalized) < 0.05 || abs(normalized + 2.0 * Double.pi) < 0.05 {
-                stopImmediately()
-                return
-            }
-
-            let remainingFraction = (2.0 * Double.pi + normalized) / (2.0 * Double.pi)
-            let finishDuration = max(0.06, remainingFraction * 0.9)
-
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { [weak self] in
-                guard let self = self, self.animationGeneration == gen, !self.isCurrentlyRefreshing else { return }
-                self.stopImmediately()
-            }
-            imageView.layer?.removeAnimation(forKey: "spin")
-            let finishAnim = CABasicAnimation(keyPath: "transform.rotation.z")
-            finishAnim.fromValue = normalized
-            finishAnim.toValue = -2.0 * Double.pi
-            finishAnim.duration = finishDuration
-            finishAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            finishAnim.fillMode = .forwards
-            finishAnim.isRemovedOnCompletion = false
-            imageView.layer?.add(finishAnim, forKey: "finishSpin")
-            CATransaction.commit()
-        }
-    }
-
-    private func stopImmediately() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        imageView.layer?.removeAnimation(forKey: "spin")
-        imageView.layer?.removeAnimation(forKey: "finishSpin")
-        imageView.layer?.transform = CATransform3DIdentity
-        imageView.contentTintColor = nil
-        CATransaction.commit()
     }
 }
 #endif

@@ -31,6 +31,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         
         ThemeManager.shared.apply()
         updateStatusItemVisibility()
+        DispatchQueue.main.async {
+            for window in NSApplication.shared.windows where !(window is NSPanel) {
+                window.minSize = NSSize(width: 850, height: 550)
+            }
+        }
     }
     
     public func updateStatusItemVisibility() {

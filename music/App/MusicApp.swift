@@ -21,15 +21,13 @@ public struct MusicApp: App {
         // Main macOS Application Window
         WindowGroup {
             MainView()
-                .frame(minWidth: 850, minHeight: 550)
-                .background(Color(nsColor: .windowBackgroundColor))
                 .preferredColorScheme(themeManager.currentTheme.colorScheme)
                 .tint(Color.appleMusicRed)
-                .accentColor(Color.appleMusicRed)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1080, height: 700)
         .commands {
+            SidebarCommands()
             CommandGroup(replacing: .appSettings) {
                 Button("Settings...") {
                     NavigationCoordinator.shared.showSettings()
