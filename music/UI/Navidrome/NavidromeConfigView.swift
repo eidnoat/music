@@ -18,7 +18,7 @@ public struct NavidromeServerSection: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("Navidrome Server")
+                Text("Subsonic Server")
                     .font(.title3.bold())
                 
                 Circle()
@@ -27,7 +27,7 @@ public struct NavidromeServerSection: View {
                     .help(client.isConnected ? "Server connected" : "Server not connected")
             }
             
-            Text("Connect to your self-hosted Navidrome or Subsonic server to stream and sync your music library.")
+            Text("Connect to your self-hosted Subsonic server to stream and sync your music library.")
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
             
@@ -131,7 +131,7 @@ public struct NavidromeServerSection: View {
                 await MainActor.run {
                     self.isTesting = false
                     if success {
-                        self.testResult = "Connected successfully to Navidrome server"
+                        self.testResult = "Connected successfully to Subsonic server"
                     } else {
                         self.testResult = "Server returned abnormal status"
                     }

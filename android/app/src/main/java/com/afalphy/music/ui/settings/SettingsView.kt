@@ -103,7 +103,7 @@ fun SettingsView(
         // Section: Navidrome Server
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Navidrome Server",
+                text = "Subsonic Server",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -116,7 +116,7 @@ fun SettingsView(
         }
 
         Text(
-            text = "Connect to your self-hosted Navidrome or Subsonic server to stream and sync your music library.",
+            text = "Connect to your self-hosted Subsonic server to stream and sync your music library.",
             style = MaterialTheme.typography.bodySmall.copy(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp

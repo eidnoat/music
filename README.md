@@ -1,13 +1,13 @@
 # Music
 
-A minimalist, distraction-free music player designed for self-hosted Navidrome and Subsonic music libraries, available on macOS, iOS, iPadOS, and Android.
+A minimalist, distraction-free music player designed for self-hosted Subsonic music libraries, available on macOS, iOS, iPadOS, and Android.
 
 ---
 
 ## Features
 
 - **Cross-Platform Experience**: Tailored native interfaces for macOS, iOS (iPhone), iPadOS, and Android (phones, foldables, and tablets).
-- **Personal Library First**: Connects directly to your Navidrome / Subsonic server. Browse your music by tracks, albums, and artists without online streaming noise.
+- **Personal Library First**: Connects directly to your Subsonic server. Browse your music by tracks, albums, and artists without online streaming noise.
 - **Synchronized Lyrics**: Real-time scrolling LRC lyrics display with playback progress tracking.
 - **Flexible Sorting**: Sort tracks by Title, Artist, Album, Date Added, Duration, or Plays in ascending or descending order, with your preferences automatically saved.
 - **Offline Caching**: Automatically cache tracks locally for smooth playback and offline listening, with configurable cache size limits.

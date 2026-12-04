@@ -37,7 +37,7 @@ public struct MainView: View {
                         .keyboardShortcut("r", modifiers: .command)
                         .help(
                             !NavidromeClient.shared.hasValidCredentials
-                                ? "Connect to Navidrome in settings to enable server sync"
+                                ? "Connect to a Subsonic server in settings to enable server sync"
                                 : (isRefreshing ? "Fetching latest data from server..." : "Refresh library from server (⌘R)")
                         )
                     }

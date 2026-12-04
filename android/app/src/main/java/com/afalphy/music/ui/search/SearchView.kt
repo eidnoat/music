@@ -138,7 +138,7 @@ fun SearchView(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Search your Navidrome library",
+                        text = "Search your Subsonic library",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
                     )

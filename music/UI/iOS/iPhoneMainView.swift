@@ -199,7 +199,7 @@ public struct iPhoneMainView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 40))
                     .foregroundColor(.secondary)
-                Text("Search your Navidrome library")
+                Text("Search your Subsonic library")
                     .foregroundColor(.secondary)
                 Spacer()
             }
