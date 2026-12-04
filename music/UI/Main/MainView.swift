@@ -86,6 +86,11 @@ public struct MainView: View {
                     showQueue: $showQueue
                 )
             }
+            .toolbar {
+                ToolbarItem {
+                    Spacer()
+                }
+            }
             .searchable(text: $nav.searchText, placement: .toolbar, prompt: "Search songs, artists, or albums")
             .navigationTitle("Music")
             .onChange(of: nav.searchText) { _, newQuery in
