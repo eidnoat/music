@@ -1,11 +1,12 @@
 #if os(macOS)
+import AppKit
+import QuartzCore
 import SwiftUI
 
 public struct MainView: View {
     @ObservedObject var nav = NavigationCoordinator.shared
     @State private var showLyrics: Bool = false
     @State private var showQueue: Bool = false
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     
     @ObservedObject var storage = StorageManager.shared
     @ObservedObject var themeManager = ThemeManager.shared
@@ -16,9 +17,25 @@ public struct MainView: View {
     private let sidePanelWidth: CGFloat = 260
     
     public var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        NavigationSplitView {
             SidebarView(selection: $nav.selectedSidebarItem)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
+                .toolbar {
+                    ToolbarItem {
+                        Button {
+                            refreshServerData()
+                        } label: {
+                            SmoothRotatingRefreshIcon(isRefreshing: isRefreshing)
+                        }
+                        .disabled(isRefreshing)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help(
+                            !NavidromeClient.shared.hasValidCredentials
+                                ? "Connect to Navidrome in settings to enable server sync"
+                                : (isRefreshing ? "Fetching latest data from server..." : "Refresh library from server (⌘R)")
+                        )
+                    }
+                }
         } detail: {
             HStack(spacing: 0) {
                 // Main Content View
@@ -63,20 +80,6 @@ public struct MainView: View {
                 )
             }
             .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button {
-                        refreshServerData()
-                    } label: {
-                        RotatingRefreshIcon(isRefreshing: isRefreshing)
-                    }
-                    .disabled(isRefreshing)
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help(
-                        !NavidromeClient.shared.hasValidCredentials
-                            ? "Connect to Navidrome in settings to enable server sync"
-                            : (isRefreshing ? "Fetching latest data from server..." : "Refresh library from server (⌘R)")
-                    )
-                }
                 ToolbarItem {
                     Spacer()
                 }
@@ -239,61 +242,110 @@ public struct QueueSideView: View {
     }
 }
 
-private struct RotatingRefreshIcon: View {
+private struct SmoothRotatingRefreshIcon: NSViewRepresentable {
     let isRefreshing: Bool
-    @State private var isAnimating = false
-    @State private var spinStartDate: Date?
-    @State private var stopTargetDate: Date?
 
-    private let degreesPerSecond: Double = 360.0
+    func makeNSView(context: Context) -> RotatingImageContainerView {
+        RotatingImageContainerView()
+    }
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isAnimating)) { context in
-            let angle = currentAngle(at: context.date)
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .rotationEffect(.degrees(angle))
-                .foregroundColor(isAnimating ? .appleMusicRed : nil)
-        }
-        .onChange(of: isRefreshing) { _, refreshing in
-            if refreshing {
-                stopTargetDate = nil
-                spinStartDate = Date()
-                isAnimating = true
-            } else if isAnimating, let start = spinStartDate {
-                let elapsed = max(0, Date().timeIntervalSince(start))
-                let currentDegrees = (elapsed * degreesPerSecond).truncatingRemainder(dividingBy: 360.0)
-                let remainingDegrees = currentDegrees > 1.0 ? (360.0 - currentDegrees) : 0.0
-                let remainingTime = remainingDegrees / degreesPerSecond
-                if remainingTime <= 0.02 {
-                    stopAnimation()
-                } else {
-                    let target = Date().addingTimeInterval(remainingTime)
-                    stopTargetDate = target
-                    DispatchQueue.main.asyncAfter(deadline: .now() + remainingTime) {
-                        if !self.isRefreshing && self.stopTargetDate == target {
-                            self.stopAnimation()
-                        }
-                    }
-                }
-            } else {
-                stopAnimation()
+    func updateNSView(_ nsView: RotatingImageContainerView, context: Context) {
+        nsView.setRefreshing(isRefreshing)
+    }
+}
+
+private final class RotatingImageContainerView: NSView {
+    private let imageView = NSImageView()
+    private var isCurrentlyRefreshing = false
+    private var animationGeneration = 0
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 20, height: 20)
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+
+        imageView.wantsLayer = true
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        imageView.image = NSImage(
+            systemSymbolName: "arrow.triangle.2.circlepath",
+            accessibilityDescription: "Refresh"
+        )?.withSymbolConfiguration(config)
+        imageView.imageScaling = .scaleProportionallyDown
+        addSubview(imageView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        let b = bounds
+        imageView.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        imageView.layer?.position = CGPoint(x: b.midX, y: b.midY)
+        imageView.bounds = b
+    }
+
+    func setRefreshing(_ refreshing: Bool) {
+        guard refreshing != isCurrentlyRefreshing else { return }
+        isCurrentlyRefreshing = refreshing
+        animationGeneration += 1
+        let gen = animationGeneration
+
+        if refreshing {
+            imageView.contentTintColor = NSColor(Color.appleMusicRed)
+            imageView.layer?.removeAnimation(forKey: "spin")
+            imageView.layer?.removeAnimation(forKey: "finishSpin")
+
+            let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+            anim.fromValue = 0.0
+            anim.toValue = -2.0 * Double.pi
+            anim.duration = 0.9
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            imageView.layer?.add(anim, forKey: "spin")
+        } else {
+            let currentAngle = (imageView.layer?.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double) ?? 0.0
+            var normalized = currentAngle.truncatingRemainder(dividingBy: 2.0 * Double.pi)
+            if normalized > 0 { normalized -= 2.0 * Double.pi }
+
+            if abs(normalized) < 0.05 || abs(normalized + 2.0 * Double.pi) < 0.05 {
+                stopImmediately()
+                return
             }
+
+            let remainingFraction = (2.0 * Double.pi + normalized) / (2.0 * Double.pi)
+            let finishDuration = max(0.06, remainingFraction * 0.9)
+
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                guard let self = self, self.animationGeneration == gen, !self.isCurrentlyRefreshing else { return }
+                self.stopImmediately()
+            }
+            imageView.layer?.removeAnimation(forKey: "spin")
+            let finishAnim = CABasicAnimation(keyPath: "transform.rotation.z")
+            finishAnim.fromValue = normalized
+            finishAnim.toValue = -2.0 * Double.pi
+            finishAnim.duration = finishDuration
+            finishAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            finishAnim.fillMode = .forwards
+            finishAnim.isRemovedOnCompletion = false
+            imageView.layer?.add(finishAnim, forKey: "finishSpin")
+            CATransaction.commit()
         }
     }
 
-    private func currentAngle(at date: Date) -> Double {
-        guard isAnimating, let start = spinStartDate else { return 0 }
-        if let target = stopTargetDate, date >= target {
-            return 0
-        }
-        let elapsed = max(0, date.timeIntervalSince(start))
-        return (elapsed * degreesPerSecond).truncatingRemainder(dividingBy: 360.0)
-    }
-
-    private func stopAnimation() {
-        isAnimating = false
-        spinStartDate = nil
-        stopTargetDate = nil
+    private func stopImmediately() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageView.layer?.removeAnimation(forKey: "spin")
+        imageView.layer?.removeAnimation(forKey: "finishSpin")
+        imageView.layer?.transform = CATransform3DIdentity
+        imageView.contentTintColor = nil
+        CATransaction.commit()
     }
 }
 #endif

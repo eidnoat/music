@@ -11,27 +11,22 @@ public struct SidebarView: View {
     public var body: some View {
         List(selection: $selection) {
             Section("Library") {
-                NavigationLink(value: NavigationItem.songs) {
-                    Label("Tracks", systemImage: "music.note.list")
-                }
+                Label("Tracks", systemImage: "music.note.list")
+                    .tag(NavigationItem.songs)
                 
-                NavigationLink(value: NavigationItem.albums) {
-                    Label("Albums", systemImage: "square.stack")
-                }
+                Label("Albums", systemImage: "square.stack")
+                    .tag(NavigationItem.albums)
                 
-                NavigationLink(value: NavigationItem.artists) {
-                    Label("Artists", systemImage: "person.2")
-                }
+                Label("Artists", systemImage: "person.2")
+                    .tag(NavigationItem.artists)
             }
             
             Section("Preferences") {
-                NavigationLink(value: NavigationItem.settings) {
-                    Label("Settings", systemImage: "gearshape")
-                }
+                Label("Settings", systemImage: "gearshape")
+                    .tag(NavigationItem.settings)
             }
         }
         .listStyle(.sidebar)
-        .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 #endif
