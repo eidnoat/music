@@ -38,6 +38,13 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     private var scrobbledCurrentSong = false
     private var isSeeking = false
     private var seekGeneration = 0
+    private var playbackGeneration = 0
+    private var flacPrepareTask: Task<Void, Never>?
+    private var ephemeralLocalUrl: URL?
+    private var isPlayingRawRemoteFLAC = false
+    private var didSeekOnRemoteFLAC = false
+    private var shouldPlayAfterPreparation = false
+    private var pendingInitialSeekTime: TimeInterval?
     private var itemStatusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var playerTimeControlObservation: NSKeyValueObservation?
@@ -76,6 +83,25 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 }
             }
             .store(in: &cancellables)
+
+        SongCacheManager.shared.trackCachedSubject
+            .receive(on: RunLoop.main)
+            .sink { [weak self] event in
+                guard let self else { return }
+                guard event.songId == self.currentSong?.id,
+                      self.isPlayingRawRemoteFLAC,
+                      self.didSeekOnRemoteFLAC,
+                      !AudioTranscoder.isFLACFile(at: event.fileUrl) else {
+                    return
+                }
+                let shouldResume = (self.status == .playing || self.status == .loading || self.shouldPlayAfterPreparation)
+                self.promoteCurrentTrackToLocalFile(
+                    event.fileUrl,
+                    targetTime: self.currentTime,
+                    shouldResume: shouldResume
+                )
+            }
+            .store(in: &cancellables)
     }
     
     // MARK: - Playback Control
@@ -107,6 +133,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         itemStatusObservation = nil
         timeControlObservation?.invalidate()
         timeControlObservation = nil
+        resetPlaybackPreparationState()
         self.errorMessage = nil
         
         // Before unloading outgoing song, commit play count if it met completion threshold
@@ -119,6 +146,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         
         self.seekGeneration += 1
         self.isSeeking = false
+        self.shouldPlayAfterPreparation = true
         self.currentSong = song
         self.currentTime = 0
         self.duration = song.duration
@@ -142,11 +170,6 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         } else if let remoteId = song.remoteId {
             playUrl = NavidromeClient.shared.getStreamUrl(songId: remoteId)
             Task { await NavidromeClient.shared.scrobble(songId: remoteId, submission: false) }
-            
-            // Auto-cache played song in background if enabled
-            if SongCacheManager.shared.isEnabled {
-                SongCacheManager.shared.startAutoCache(for: song)
-            }
         }
         
         guard let url = playUrl else {
@@ -155,18 +178,110 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             self.errorMessage = msg
             return
         }
-        
-        // Detach old item observers and cleanly flush CoreMedia decoder pipeline
+
+        if isLocalOrCached {
+            if AudioTranscoder.isFLACFile(at: url) {
+                flushCurrentPlayerItem()
+                self.status = .loading
+                NowPlayingManager.shared.updateNowPlaying(
+                    song: song,
+                    playbackRate: 0.0,
+                    currentTime: 0
+                )
+
+                let expectedGen = self.playbackGeneration
+                self.flacPrepareTask = Task { @MainActor [weak self] in
+                    let upgradedUrl = await SongCacheManager.shared.upgradeCachedFLACToALAC(
+                        songId: song.id,
+                        flacUrl: url
+                    )
+                    guard !Task.isCancelled,
+                          let self,
+                          self.playbackGeneration == expectedGen,
+                          self.currentSong?.id == song.id else {
+                        return
+                    }
+                    self.flacPrepareTask = nil
+                    let initialSeek = self.pendingInitialSeekTime
+                    let shouldPlay = self.shouldPlayAfterPreparation
+                    self.attachAndStartPlayerItem(
+                        url: upgradedUrl,
+                        song: song,
+                        isLocalOrCached: true,
+                        initialSeekTime: initialSeek,
+                        shouldPlay: shouldPlay
+                    )
+                }
+                return
+            }
+
+            attachAndStartPlayerItem(
+                url: url,
+                song: song,
+                isLocalOrCached: true,
+                initialSeekTime: nil,
+                shouldPlay: true
+            )
+        } else {
+            let mayBeFLAC = AudioTranscoder.isLikelyFLAC(song) || song.format == nil
+            self.isPlayingRawRemoteFLAC = mayBeFLAC
+            attachAndStartPlayerItem(
+                url: url,
+                song: song,
+                isLocalOrCached: false,
+                initialSeekTime: nil,
+                shouldPlay: true
+            )
+
+            if SongCacheManager.shared.isEnabled {
+                SongCacheManager.shared.startAutoCache(for: song)
+            } else if mayBeFLAC, let remoteId = song.remoteId {
+                startEphemeralFLACConversion(for: song, remoteId: remoteId, fallbackStreamUrl: url)
+            }
+        }
+    }
+
+    private func makePlayerItem(for url: URL) -> AVPlayerItem {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        return AVPlayerItem(asset: asset)
+    }
+
+    private func flushCurrentPlayerItem() {
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
-        
         if let oldItem = self.player.currentItem {
+            oldItem.cancelPendingSeeks()
             oldItem.asset.cancelLoading()
             self.player.replaceCurrentItem(with: nil)
         }
-        
-        let playerItem = AVPlayerItem(url: url)
-        
+    }
+
+    private func resetPlaybackPreparationState() {
+        playbackGeneration += 1
+        flacPrepareTask?.cancel()
+        flacPrepareTask = nil
+        if let tempUrl = ephemeralLocalUrl {
+            try? FileManager.default.removeItem(at: tempUrl)
+            ephemeralLocalUrl = nil
+        }
+        isPlayingRawRemoteFLAC = false
+        didSeekOnRemoteFLAC = false
+        shouldPlayAfterPreparation = false
+        pendingInitialSeekTime = nil
+    }
+
+    private func attachAndStartPlayerItem(
+        url: URL,
+        song: Song,
+        isLocalOrCached: Bool,
+        initialSeekTime: TimeInterval?,
+        shouldPlay: Bool
+    ) {
+        flushCurrentPlayerItem()
+
+        let playerItem = makePlayerItem(for: url)
+        let expectedPlaybackGen = self.playbackGeneration
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(playerItemDidReachEnd),
@@ -179,31 +294,97 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             name: .AVPlayerItemPlaybackStalled,
             object: playerItem
         )
-        
+
         // Reuse persistent AVPlayer and replace item: frees previous decoded audio buffers
         self.player.replaceCurrentItem(with: playerItem)
         self.player.volume = volume
-        
-        if isLocalOrCached {
-            self.player.play()
-            self.status = .playing
-            NowPlayingManager.shared.updateNowPlaying(
-                song: song,
-                playbackRate: 1.0,
-                currentTime: 0
-            )
-        } else {
-            self.status = .loading
+
+        if let targetSeek = initialSeekTime {
+            self.pendingInitialSeekTime = targetSeek
+            self.isSeeking = true
+            self.seekGeneration += 1
+            let expectedSeekGen = self.seekGeneration
+            self.status = shouldPlay ? .loading : .paused
             NowPlayingManager.shared.updateNowPlaying(
                 song: song,
                 playbackRate: 0.0,
-                currentTime: 0
+                currentTime: targetSeek
+            )
+
+            itemStatusObservation = playerItem.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
+                DispatchQueue.main.async {
+                    guard let self,
+                          self.playbackGeneration == expectedPlaybackGen,
+                          self.currentSong?.id == song.id,
+                          self.player.currentItem === item else { return }
+
+                    switch item.status {
+                    case .readyToPlay:
+                        self.cancelLoadingTimeout()
+                        let finalTarget = self.pendingInitialSeekTime ?? targetSeek
+                        self.pendingInitialSeekTime = nil
+                        if finalTarget > 0 {
+                            let cmTime = CMTime(seconds: finalTarget, preferredTimescale: 60000)
+                            self.player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                                DispatchQueue.main.async {
+                                    guard let self,
+                                          self.playbackGeneration == expectedPlaybackGen,
+                                          self.seekGeneration == expectedSeekGen else { return }
+                                    let resolvedTime = self.resolveSeekTime(requested: finalTarget)
+                                    self.finishSeekTransition(resolvedTime: resolvedTime, for: self.currentSong)
+                                }
+                            }
+                        } else {
+                            guard self.seekGeneration == expectedSeekGen else { return }
+                            self.finishSeekTransition(resolvedTime: 0, for: self.currentSong)
+                        }
+                    case .failed:
+                        self.isSeeking = false
+                        self.pendingInitialSeekTime = nil
+                        self.cancelLoadingTimeout()
+                        if isLocalOrCached {
+                            SongCacheManager.shared.removeSong(id: song.id)
+                        }
+                        let err = item.error?.localizedDescription ?? "Failed to load audio stream"
+                        self.handleLoadingFailure(message: err, song: song)
+                    case .unknown:
+                        break
+                    @unknown default:
+                        break
+                    }
+                }
+            }
+            return
+        }
+
+        if isLocalOrCached {
+            if shouldPlay {
+                self.player.play()
+                self.status = .playing
+            } else {
+                self.player.pause()
+                self.status = .paused
+            }
+            NowPlayingManager.shared.updateNowPlaying(
+                song: song,
+                playbackRate: shouldPlay ? 1.0 : 0.0,
+                currentTime: self.currentTime
+            )
+        } else {
+            self.status = shouldPlay ? .loading : .paused
+            NowPlayingManager.shared.updateNowPlaying(
+                song: song,
+                playbackRate: 0.0,
+                currentTime: self.currentTime
             )
         }
-        
+
         itemStatusObservation = playerItem.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             DispatchQueue.main.async {
-                guard let self = self, self.currentSong?.id == song.id else { return }
+                guard let self,
+                      self.playbackGeneration == expectedPlaybackGen,
+                      self.currentSong?.id == song.id,
+                      self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     self.cancelLoadingTimeout()
@@ -213,7 +394,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                         NowPlayingManager.shared.updateNowPlaying(
                             song: song,
                             playbackRate: 1.0,
-                            currentTime: 0
+                            currentTime: self.currentTime
                         )
                     }
                 case .failed:
@@ -230,12 +411,13 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 }
             }
         }
-        
+
         if !isLocalOrCached {
-            
             timeControlObservation = self.player.observe(\.timeControlStatus, options: [.new, .initial]) { [weak self] player, _ in
                 DispatchQueue.main.async {
-                    guard let self = self, self.currentSong?.id == song.id else { return }
+                    guard let self,
+                          self.playbackGeneration == expectedPlaybackGen,
+                          self.currentSong?.id == song.id else { return }
                     if player.timeControlStatus == .playing {
                         self.cancelLoadingTimeout()
                         if self.status == .loading {
@@ -249,14 +431,133 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                     }
                 }
             }
-            
+
             loadingTimeoutTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(12 * 1_000_000_000))
-                guard !Task.isCancelled, let self = self else { return }
-                guard self.currentSong?.id == song.id, self.status == .loading else { return }
+                guard !Task.isCancelled,
+                      let self,
+                      self.playbackGeneration == expectedPlaybackGen,
+                      self.currentSong?.id == song.id,
+                      self.status == .loading else { return }
                 self.handleLoadingTimeout(song: song)
             }
         }
+    }
+
+    private func startEphemeralFLACConversion(for song: Song, remoteId: String, fallbackStreamUrl: URL) {
+        let expectedGen = self.playbackGeneration
+        let sourceUrl = NavidromeClient.shared.getDownloadUrl(songId: remoteId) ?? fallbackStreamUrl
+        let songId = song.id
+
+        self.flacPrepareTask = Task.detached(priority: .utility) { [weak self] in
+            var downloadedTempUrl: URL?
+            defer {
+                if let downloadedTempUrl {
+                    try? FileManager.default.removeItem(at: downloadedTempUrl)
+                }
+            }
+
+            do {
+                guard !Task.isCancelled else { return }
+                let (tempLocation, response) = try await URLSession.shared.download(from: sourceUrl)
+                downloadedTempUrl = tempLocation
+
+                guard !Task.isCancelled else { return }
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    return
+                }
+                guard AudioTranscoder.isFLACFile(at: tempLocation) else {
+                    return
+                }
+
+                let outputUrl = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("music_ephemeral_\(UUID().uuidString).m4a")
+                do {
+                    try AudioTranscoder.convertFLACToALAC(inputURL: tempLocation, outputURL: outputUrl)
+                } catch {
+                    try? FileManager.default.removeItem(at: outputUrl)
+                    throw error
+                }
+
+                try? FileManager.default.removeItem(at: tempLocation)
+                downloadedTempUrl = nil
+
+                guard !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: outputUrl)
+                    return
+                }
+
+                await MainActor.run { [weak self] in
+                    guard let self,
+                          self.playbackGeneration == expectedGen,
+                          self.currentSong?.id == songId else {
+                        try? FileManager.default.removeItem(at: outputUrl)
+                        return
+                    }
+                    self.flacPrepareTask = nil
+                    self.ephemeralLocalUrl = outputUrl
+                    if self.didSeekOnRemoteFLAC {
+                        let shouldResume = (self.status == .playing || self.status == .loading || self.shouldPlayAfterPreparation)
+                        self.promoteCurrentTrackToLocalFile(
+                            outputUrl,
+                            targetTime: self.currentTime,
+                            shouldResume: shouldResume
+                        )
+                    }
+                }
+            } catch {
+                // Non-fatal: continue playing the active remote stream cleanly
+            }
+        }
+    }
+
+    private func promoteCurrentTrackToLocalFile(_ localUrl: URL, targetTime: TimeInterval, shouldResume: Bool) {
+        guard let song = self.currentSong else { return }
+
+        cancelLoadingTimeout()
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+
+        isPlayingRawRemoteFLAC = false
+        didSeekOnRemoteFLAC = false
+        shouldPlayAfterPreparation = shouldResume
+
+        // Mark seeking BEFORE swapping items so iOS timeControlStatus KVO does not flip status to .paused.
+        isSeeking = true
+        let clampedTarget = min(max(0, targetTime), duration > 0 ? duration : max(0, targetTime))
+        currentTime = clampedTarget
+        updateLyricsActiveIndex()
+
+        attachAndStartPlayerItem(
+            url: localUrl,
+            song: song,
+            isLocalOrCached: true,
+            initialSeekTime: clampedTarget,
+            shouldPlay: shouldResume
+        )
+    }
+
+    private func finishSeekTransition(resolvedTime: TimeInterval, for song: Song?) {
+        self.currentTime = resolvedTime
+        self.updateLyricsActiveIndex()
+        self.isSeeking = false
+
+        let shouldPlayNow = (self.status == .playing)
+            || (self.status == .loading && self.shouldPlayAfterPreparation)
+        if shouldPlayNow {
+            self.player.play()
+            self.status = .playing
+        } else {
+            self.player.pause()
+            self.status = .paused
+        }
+        NowPlayingManager.shared.updateNowPlaying(
+            song: song,
+            playbackRate: shouldPlayNow ? 1.0 : 0.0,
+            currentTime: resolvedTime
+        )
     }
     
     private func cancelLoadingTimeout() {
@@ -270,13 +571,12 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         itemStatusObservation = nil
         timeControlObservation?.invalidate()
         timeControlObservation = nil
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
-        
+        resetPlaybackPreparationState()
+
         self.seekGeneration += 1
         self.isSeeking = false
+        flushCurrentPlayerItem()
         player.pause()
-        player.replaceCurrentItem(with: nil)
         
         SongCacheManager.shared.cancelCaching(songId: song.id)
         
@@ -291,13 +591,12 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         itemStatusObservation = nil
         timeControlObservation?.invalidate()
         timeControlObservation = nil
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
-        
+        resetPlaybackPreparationState()
+
         self.seekGeneration += 1
         self.isSeeking = false
+        flushCurrentPlayerItem()
         player.pause()
-        player.replaceCurrentItem(with: nil)
         
         SongCacheManager.shared.cancelCaching(songId: song.id)
         
@@ -308,6 +607,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     
     public func play() {
         if player.currentItem == nil {
+            if flacPrepareTask != nil {
+                self.shouldPlayAfterPreparation = true
+                self.status = .loading
+                return
+            }
             if let first = playQueue.currentSong {
                 loadAndPlay(song: first)
             }
@@ -316,6 +620,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
+        self.shouldPlayAfterPreparation = true
         player.play()
         self.status = .playing
         NowPlayingManager.shared.updateNowPlaying(
@@ -329,8 +634,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         #if os(iOS)
         self.wasPlayingBeforeInterruption = false
         #endif
-        self.seekGeneration += 1
-        self.isSeeking = false
+        self.shouldPlayAfterPreparation = false
         player.pause()
         self.status = .paused
         NowPlayingManager.shared.updateNowPlaying(
@@ -373,42 +677,65 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     }
     
     public func seek(to seconds: TimeInterval) {
-        guard player.currentItem != nil else { return }
         guard !seconds.isNaN && !seconds.isInfinite && seconds >= 0 else { return }
         let targetSeconds = min(seconds, duration > 0 ? duration : seconds)
-        let cmTime = CMTime(seconds: targetSeconds, preferredTimescale: 1000)
-        let wasPlaying = (self.status == .playing)
-        
+
+        if player.currentItem == nil && flacPrepareTask != nil {
+            self.pendingInitialSeekTime = targetSeconds
+            self.currentTime = targetSeconds
+            self.updateLyricsActiveIndex()
+            return
+        }
+
+        if self.pendingInitialSeekTime != nil && self.player.currentItem?.status != .readyToPlay {
+            self.pendingInitialSeekTime = targetSeconds
+            self.currentTime = targetSeconds
+            self.updateLyricsActiveIndex()
+            return
+        }
+
+        guard player.currentItem != nil else { return }
+        let shouldResume = (self.status == .playing || self.status == .loading)
+
+        if self.isPlayingRawRemoteFLAC {
+            let readyLocalUrl = (self.currentSong.flatMap { SongCacheManager.shared.getCachedFileUrl(for: $0) } ?? self.ephemeralLocalUrl)
+            if let localUrl = readyLocalUrl, !AudioTranscoder.isFLACFile(at: localUrl) {
+                promoteCurrentTrackToLocalFile(localUrl, targetTime: targetSeconds, shouldResume: shouldResume)
+                return
+            } else {
+                self.didSeekOnRemoteFLAC = true
+            }
+        }
+
+        let cmTime = CMTime(seconds: targetSeconds, preferredTimescale: 60000)
         self.seekGeneration += 1
         let currentGeneration = self.seekGeneration
+        let expectedPlaybackGen = self.playbackGeneration
         self.isSeeking = true
         self.currentTime = targetSeconds
         self.updateLyricsActiveIndex()
-        
+
+        self.player.currentItem?.cancelPendingSeeks()
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self = self, self.seekGeneration == currentGeneration else { return }
-                let actualSeconds = CMTimeGetSeconds(self.player.currentTime())
-                let resolvedTime: TimeInterval
-                if !actualSeconds.isNaN && actualSeconds.isFinite && actualSeconds >= 0 {
-                    resolvedTime = actualSeconds
-                } else {
-                    resolvedTime = targetSeconds
-                }
-                self.currentTime = resolvedTime
-                self.updateLyricsActiveIndex()
-                self.isSeeking = false
-                if wasPlaying {
-                    self.player.play()
-                    self.status = .playing
-                }
-                NowPlayingManager.shared.updateNowPlaying(
-                    song: self.currentSong,
-                    playbackRate: wasPlaying ? 1.0 : 0.0,
-                    currentTime: resolvedTime
-                )
+                guard let self = self,
+                      self.playbackGeneration == expectedPlaybackGen,
+                      self.seekGeneration == currentGeneration else { return }
+                let resolvedTime = self.resolveSeekTime(requested: targetSeconds)
+                self.finishSeekTransition(resolvedTime: resolvedTime, for: self.currentSong)
             }
         }
+    }
+
+    private func resolveSeekTime(requested targetSeconds: TimeInterval) -> TimeInterval {
+        let actualSeconds = CMTimeGetSeconds(self.player.currentTime())
+        if !actualSeconds.isNaN && actualSeconds.isFinite && actualSeconds >= 0 {
+            if abs(actualSeconds - targetSeconds) < 0.02 {
+                return targetSeconds
+            }
+            return actualSeconds
+        }
+        return targetSeconds
     }
     
     // MARK: - Lyrics
@@ -463,8 +790,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     // MARK: - Time Observer & End of Track
     
     private func setupTimeObserver() {
-        // 250ms interval (4 Hz) provides smooth UI progress updates while saving ~80% CPU overhead
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        // 100ms interval (10 Hz) keeps lyrics highlighting tight while remaining lightweight
+        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             guard let self = self else { return }
             let seconds = CMTimeGetSeconds(time)
@@ -479,6 +806,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             guard !self.isSeeking else { return }
             if !seconds.isNaN && seconds >= 0 {
                 self.currentTime = seconds
+                self.updateLyricsActiveIndex()
             }
             
             if let itemDuration = self.player.currentItem?.duration {
@@ -517,9 +845,9 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 #if os(iOS)
                 try? AVAudioSession.sharedInstance().setActive(true)
                 #endif
+                self.shouldPlayAfterPreparation = true
                 self.status = .playing
                 self.seek(to: 0)
-                self.play()
             } else {
                 self.skipToNext()
             }
@@ -544,12 +872,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         itemStatusObservation = nil
         timeControlObservation?.invalidate()
         timeControlObservation = nil
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemPlaybackStalled, object: nil)
+        resetPlaybackPreparationState()
         self.seekGeneration += 1
         self.isSeeking = false
+        flushCurrentPlayerItem()
         player.pause()
-        player.replaceCurrentItem(with: nil) // Explicitly flush and release CoreMedia audio buffers
         self.status = .stopped
         self.currentTime = 0
         self.duration = 0

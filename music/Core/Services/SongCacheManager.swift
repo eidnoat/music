@@ -30,7 +30,10 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     }()
     
     private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
+    private var activeUpgradeTasks: [String: Task<URL, Never>] = [:]
     private let downloadLimiter = DownloadLimiter(limit: 3)
+
+    public let trackCachedSubject = PassthroughSubject<(songId: String, fileUrl: URL), Never>()
     
     public let baseDir: URL
     public let cacheDirectory: URL
@@ -111,19 +114,58 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
             return
         }
         
+        let legacyExtensionMap: [String: String] = [
+            "mpeg": "mp3",
+            "x-flac": "flac",
+            "x-m4a": "m4a",
+            "x-wav": "wav",
+            "x-aiff": "aiff"
+        ]
         var dict: [String: CachedTrackInfo] = [:]
         var total: Int64 = 0
+        var didMigrate = false
         for item in list {
-            let filePath = cacheDirectory.appendingPathComponent(item.fileName).path
-            if FileManager.default.fileExists(atPath: filePath) {
-                dict[item.id] = item
-                total += item.fileSize
+            var resolvedItem = item
+            let oldUrl = cacheDirectory.appendingPathComponent(item.fileName)
+            guard FileManager.default.fileExists(atPath: oldUrl.path) else {
+                didMigrate = true
+                continue
             }
+
+            let ext = oldUrl.pathExtension.lowercased()
+            if let mappedExt = legacyExtensionMap[ext] {
+                let baseName = oldUrl.deletingPathExtension().lastPathComponent
+                let newFileName = "\(baseName).\(mappedExt)"
+                let newUrl = cacheDirectory.appendingPathComponent(newFileName)
+                if newUrl != oldUrl {
+                    do {
+                        try? FileManager.default.removeItem(at: newUrl)
+                        try FileManager.default.moveItem(at: oldUrl, to: newUrl)
+                        resolvedItem = CachedTrackInfo(
+                            id: item.id,
+                            title: item.title,
+                            artist: item.artist,
+                            fileName: newFileName,
+                            fileSize: item.fileSize,
+                            lastAccessed: item.lastAccessed
+                        )
+                        didMigrate = true
+                    } catch {
+                        // Retain original entry if file rename fails
+                    }
+                }
+            }
+
+            dict[resolvedItem.id] = resolvedItem
+            total += resolvedItem.fileSize
         }
         self.cachedTracks = dict
         self.cachedTrackCount = dict.count
         self.cachedIds = Set(dict.keys)
         self.currentCacheSizeBytes = total
+        if didMigrate {
+            scheduleSaveIndex(Array(dict.values))
+        }
     }
     
     private func scheduleSaveIndex(_ list: [CachedTrackInfo]) {
@@ -375,13 +417,45 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
                 return
             }
             
-            var ext = song.format?.lowercased() ?? "mp3"
-            if ext.isEmpty { ext = "mp3" }
+            var ext = AudioTranscoder.normalizedExtension(
+                suffix: song.format,
+                contentType: (response as? HTTPURLResponse)?.mimeType
+            )
+            var sourceUrl = tempUrl
+
+            if AudioTranscoder.isFLACFile(at: tempUrl) {
+                let alacTempUrl = tempUrl.deletingLastPathComponent()
+                    .appendingPathComponent(".\(UUID().uuidString)_cached_alac.m4a")
+                do {
+                    try AudioTranscoder.convertFLACToALAC(inputURL: tempUrl, outputURL: alacTempUrl)
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: tempUrl)
+                        try? FileManager.default.removeItem(at: alacTempUrl)
+                        return
+                    }
+                    try? FileManager.default.removeItem(at: tempUrl)
+                    sourceUrl = alacTempUrl
+                    ext = "m4a"
+                } catch {
+                    try? FileManager.default.removeItem(at: alacTempUrl)
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: tempUrl)
+                        return
+                    }
+                    ext = "flac"
+                }
+            }
+
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: sourceUrl)
+                return
+            }
+
             let fileName = "\(safeId).\(ext)"
             let destUrl = cacheDirectory.appendingPathComponent(fileName)
             
             try? FileManager.default.removeItem(at: destUrl)
-            try FileManager.default.moveItem(at: tempUrl, to: destUrl)
+            try FileManager.default.moveItem(at: sourceUrl, to: destUrl)
             
             let attrs = try? FileManager.default.attributesOfItem(atPath: destUrl.path)
             let fileSize = (attrs?[.size] as? Int64) ?? 0
@@ -401,6 +475,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
                 self.cachedTrackCount = updatedCount
                 self.cachedIds.insert(songId)
                 self.downloadingIds.remove(songId)
+                self.trackCachedSubject.send((songId: songId, fileUrl: destUrl))
             }
             
             evictOldestIfNeeded()
@@ -430,6 +505,114 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         }
     }
     
+    /// Losslessly upgrades a legacy cached `.flac` file on disk to an `.m4a` ALAC container
+    /// so `AVPlayer` seeks deterministically, coalescing concurrent upgrade calls per `songId`.
+    public func upgradeCachedFLACToALAC(songId: String, flacUrl: URL) async -> URL {
+        guard AudioTranscoder.isFLACFile(at: flacUrl) else {
+            return flacUrl
+        }
+
+        lock.lock()
+        if let existingTask = activeUpgradeTasks[songId] {
+            lock.unlock()
+            return await existingTask.value
+        }
+
+        let task = Task.detached(priority: .userInitiated) { [weak self] () -> URL in
+            guard let self else { return flacUrl }
+            defer {
+                self.lock.lock()
+                self.activeUpgradeTasks.removeValue(forKey: songId)
+                self.lock.unlock()
+            }
+            return self.performUpgradeCachedFLACToALAC(songId: songId, flacUrl: flacUrl)
+        }
+        activeUpgradeTasks[songId] = task
+        lock.unlock()
+
+        return await task.value
+    }
+
+    private func performUpgradeCachedFLACToALAC(songId: String, flacUrl: URL) -> URL {
+        lock.lock()
+        if let existingTrack = cachedTracks[songId] {
+            let existingUrl = cacheDirectory.appendingPathComponent(existingTrack.fileName)
+            if FileManager.default.fileExists(atPath: existingUrl.path),
+               !AudioTranscoder.isFLACFile(at: existingUrl) {
+                lock.unlock()
+                return existingUrl
+            }
+        }
+        lock.unlock()
+
+        guard FileManager.default.fileExists(atPath: flacUrl.path), !Task.isCancelled else {
+            return flacUrl
+        }
+
+        let safeId = safeIdentifier(for: songId)
+        let tempM4aUrl = cacheDirectory.appendingPathComponent(".\(safeId)_\(UUID().uuidString)_upgrade.m4a")
+        let fileName = "\(safeId).m4a"
+        let destUrl = cacheDirectory.appendingPathComponent(fileName)
+
+        do {
+            try AudioTranscoder.convertFLACToALAC(inputURL: flacUrl, outputURL: tempM4aUrl)
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: tempM4aUrl)
+                return flacUrl
+            }
+
+            try? FileManager.default.removeItem(at: destUrl)
+            try FileManager.default.moveItem(at: tempM4aUrl, to: destUrl)
+            if flacUrl.standardizedFileURL != destUrl.standardizedFileURL {
+                try? FileManager.default.removeItem(at: flacUrl)
+            }
+
+            let attrs = try? FileManager.default.attributesOfItem(atPath: destUrl.path)
+            let fileSize = (attrs?[.size] as? Int64) ?? 0
+
+            guard let result = commitUpgradedTrack(songId: songId, fileName: fileName, fileSize: fileSize) else {
+                try? FileManager.default.removeItem(at: destUrl)
+                return flacUrl
+            }
+
+            scheduleSaveIndex(result.snapshot)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.currentCacheSizeBytes = result.updatedSize
+                self.cachedTrackCount = result.updatedCount
+                self.cachedIds.insert(songId)
+                self.trackCachedSubject.send((songId: songId, fileUrl: destUrl))
+            }
+            return destUrl
+        } catch {
+            try? FileManager.default.removeItem(at: tempM4aUrl)
+            return flacUrl
+        }
+    }
+
+    private func commitUpgradedTrack(
+        songId: String,
+        fileName: String,
+        fileSize: Int64
+    ) -> (updatedSize: Int64, updatedCount: Int, snapshot: [CachedTrackInfo])? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = cachedTracks[songId] else {
+            return nil
+        }
+        let upgraded = CachedTrackInfo(
+            id: existing.id,
+            title: existing.title,
+            artist: existing.artist,
+            fileName: fileName,
+            fileSize: fileSize,
+            lastAccessed: Date()
+        )
+        cachedTracks[songId] = upgraded
+        let total = cachedTracks.values.reduce(Int64(0)) { $0 + $1.fileSize }
+        return (total, cachedTracks.count, Array(cachedTracks.values))
+    }
+
     private func addCachedCoverSafeId(_ safeId: String) {
         lock.lock()
         defer { lock.unlock() }
@@ -494,6 +677,8 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     public func removeSong(id: String) {
         let safeId = safeIdentifier(for: id)
         lock.lock()
+        let downloadTask = activeDownloadTasks.removeValue(forKey: id)
+        let upgradeTask = activeUpgradeTasks.removeValue(forKey: id)
         downloadingSongIds.remove(id)
         cachedCoverSafeIds.remove(safeId)
         let track = cachedTracks.removeValue(forKey: id)
@@ -501,6 +686,9 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         let updatedCount = cachedTracks.count
         let snapshot = Array(cachedTracks.values)
         lock.unlock()
+
+        downloadTask?.cancel()
+        upgradeTask?.cancel()
         
         if track != nil {
             scheduleSaveIndex(snapshot)
@@ -536,13 +724,18 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         
         lock.lock()
         let tasks = Array(activeDownloadTasks.values)
+        let upgradeTasks = Array(activeUpgradeTasks.values)
         activeDownloadTasks.removeAll()
+        activeUpgradeTasks.removeAll()
         cachedTracks.removeAll()
         downloadingSongIds.removeAll()
         cachedCoverSafeIds.removeAll()
         lock.unlock()
         
         for task in tasks {
+            task.cancel()
+        }
+        for task in upgradeTasks {
             task.cancel()
         }
         

@@ -287,11 +287,13 @@ public final class NavidromeClient: ObservableObject {
     public func getLyrics(songId: String) async throws -> String? {
         if let resp = try? await request(endpoint: "/rest/getLyricsBySongId.view", extraParams: ["id": songId]),
            let lyricsList = (resp["lyricsList"] as? [String: Any])?["structuredLyrics"] as? [[String: Any]],
-           let first = lyricsList.first,
-           let lineList = first["line"] as? [[String: Any]] {
+           let chosen = lyricsList.first(where: { ($0["synced"] as? Bool) == true })
+               ?? lyricsList.first(where: { ($0["line"] as? [[String: Any]])?.contains(where: { $0["start"] != nil }) == true })
+               ?? lyricsList.first,
+           let lineList = chosen["line"] as? [[String: Any]] {
             let lrcLines = lineList.compactMap { line -> String? in
                 guard let value = line["value"] as? String else { return nil }
-                if let startMs = line["start"] as? Int {
+                if let startMs = (line["start"] as? NSNumber)?.intValue {
                     let min = (startMs / 1000) / 60
                     let sec = (startMs / 1000) % 60
                     let ms = startMs % 1000
@@ -444,8 +446,11 @@ public final class NavidromeClient: ObservableObject {
         let duration = Double(dict["duration"] as? Int ?? 0)
         let bitrate = dict["bitRate"] as? Int
         let sampleRate = dict["samplingRate"] as? Int
+        let suffix = dict["suffix"] as? String
         let contentType = dict["contentType"] as? String
-        let format = contentType?.components(separatedBy: "audio/").last
+        let format: String? = (suffix != nil || contentType != nil)
+            ? AudioTranscoder.normalizedExtension(suffix: suffix, contentType: contentType)
+            : nil
         let coverId = dict["coverArt"] as? String ?? id
         let playCount = dict["playCount"] as? Int ?? 0
         
