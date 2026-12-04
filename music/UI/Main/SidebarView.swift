@@ -31,6 +31,7 @@ public struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 #endif

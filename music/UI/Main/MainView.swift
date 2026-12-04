@@ -19,31 +19,6 @@ public struct MainView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView(selection: $nav.selectedSidebarItem)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
-                .toolbar {
-                    ToolbarItem {
-                        Button {
-                            refreshServerData()
-                        } label: {
-                            if #available(macOS 15.0, *) {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .symbolEffect(.rotate, options: .repeating, isActive: isRefreshing)
-                                    .foregroundColor(isRefreshing ? .appleMusicRed : nil)
-                            } else if isRefreshing {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                            }
-                        }
-                        .disabled(isRefreshing)
-                        .keyboardShortcut("r", modifiers: .command)
-                        .help(
-                            !NavidromeClient.shared.hasValidCredentials
-                                ? "Connect to Navidrome in settings to enable server sync"
-                                : (isRefreshing ? "Fetching latest data from server..." : "Refresh library from server (⌘R)")
-                        )
-                    }
-                }
         } detail: {
             HStack(spacing: 0) {
                 // Main Content View
@@ -88,6 +63,20 @@ public struct MainView: View {
                 )
             }
             .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        refreshServerData()
+                    } label: {
+                        RotatingRefreshIcon(isRefreshing: isRefreshing)
+                    }
+                    .disabled(isRefreshing)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help(
+                        !NavidromeClient.shared.hasValidCredentials
+                            ? "Connect to Navidrome in settings to enable server sync"
+                            : (isRefreshing ? "Fetching latest data from server..." : "Refresh library from server (⌘R)")
+                    )
+                }
                 ToolbarItem {
                     Spacer()
                 }
@@ -247,6 +236,64 @@ public struct QueueSideView: View {
                 isPlaying = playing
             }
         }
+    }
+}
+
+private struct RotatingRefreshIcon: View {
+    let isRefreshing: Bool
+    @State private var isAnimating = false
+    @State private var spinStartDate: Date?
+    @State private var stopTargetDate: Date?
+
+    private let degreesPerSecond: Double = 360.0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isAnimating)) { context in
+            let angle = currentAngle(at: context.date)
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .rotationEffect(.degrees(angle))
+                .foregroundColor(isAnimating ? .appleMusicRed : nil)
+        }
+        .onChange(of: isRefreshing) { _, refreshing in
+            if refreshing {
+                stopTargetDate = nil
+                spinStartDate = Date()
+                isAnimating = true
+            } else if isAnimating, let start = spinStartDate {
+                let elapsed = max(0, Date().timeIntervalSince(start))
+                let currentDegrees = (elapsed * degreesPerSecond).truncatingRemainder(dividingBy: 360.0)
+                let remainingDegrees = currentDegrees > 1.0 ? (360.0 - currentDegrees) : 0.0
+                let remainingTime = remainingDegrees / degreesPerSecond
+                if remainingTime <= 0.02 {
+                    stopAnimation()
+                } else {
+                    let target = Date().addingTimeInterval(remainingTime)
+                    stopTargetDate = target
+                    DispatchQueue.main.asyncAfter(deadline: .now() + remainingTime) {
+                        if !self.isRefreshing && self.stopTargetDate == target {
+                            self.stopAnimation()
+                        }
+                    }
+                }
+            } else {
+                stopAnimation()
+            }
+        }
+    }
+
+    private func currentAngle(at date: Date) -> Double {
+        guard isAnimating, let start = spinStartDate else { return 0 }
+        if let target = stopTargetDate, date >= target {
+            return 0
+        }
+        let elapsed = max(0, date.timeIntervalSince(start))
+        return (elapsed * degreesPerSecond).truncatingRemainder(dividingBy: 360.0)
+    }
+
+    private func stopAnimation() {
+        isAnimating = false
+        spinStartDate = nil
+        stopTargetDate = nil
     }
 }
 #endif
