@@ -309,7 +309,10 @@ fun SettingsView(
                         cacheManager.isEnabled = it
                     }
                 },
-                colors = SwitchDefaults.colors(checkedThumbColor = AppleMusicRed)
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppleMusicRed
+                )
             )
         }
 
