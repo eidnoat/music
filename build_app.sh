@@ -25,6 +25,7 @@ if [ -d "music/Resources/Assets.xcassets" ]; then
       --platform macosx \
       --minimum-deployment-target 15.0 \
       --app-icon AppIcon \
+      --accent-color AccentColor \
       --output-partial-info-plist /tmp/assetcatalog_generated_info.plist || true
 fi
 

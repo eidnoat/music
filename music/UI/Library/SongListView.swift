@@ -442,39 +442,7 @@ public struct SongListView: View {
                     }
                 }
                 .contextMenu {
-                    Button {
-                        player.playSong(song, in: displayedSongs)
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                    }
-                    
-                    Button {
-                        queue.insertNext(song)
-                    } label: {
-                        Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-                    
-                    Button {
-                        queue.append(song)
-                    } label: {
-                        Label("Add to Queue", systemImage: "text.badge.plus")
-                    }
-                    
-                    Divider()
-                    
-                    if isCached {
-                        Button(role: .destructive) {
-                            cacheManager.removeSong(id: song.id)
-                        } label: {
-                            Label("Remove from Cache", systemImage: "trash")
-                        }
-                    } else {
-                        Button {
-                            cacheManager.startAutoCache(for: song)
-                        } label: {
-                            Label("Download to Cache", systemImage: "arrow.down.circle")
-                        }
-                    }
+                    SongContextMenu(song: song, contextSongs: displayedSongs)
                 }
             }
         }

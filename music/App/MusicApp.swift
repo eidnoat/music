@@ -23,6 +23,7 @@ public struct MusicApp: App {
             MainView()
                 .preferredColorScheme(themeManager.currentTheme.colorScheme)
                 .tint(Color.appleMusicRed)
+                .accentColor(Color.appleMusicRed)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1080, height: 700)

@@ -129,4 +129,57 @@ class PlayQueueManager {
         _currentQueue.value = emptyList()
         _currentIndex.value = -1
     }
+
+    fun insertNext(song: Song) {
+        val mutable = _currentQueue.value.toMutableList()
+        val curIdx = _currentIndex.value
+        val existingIdx = mutable.indexOfFirst { it.id == song.id }
+        if (existingIdx >= 0) {
+            if (existingIdx == curIdx) return
+            mutable.removeAt(existingIdx)
+            if (existingIdx < curIdx) {
+                val targetIdx = curIdx.coerceIn(0, mutable.size)
+                mutable.add(targetIdx, song)
+                _currentIndex.value = curIdx - 1
+            } else {
+                val targetIdx = (curIdx + 1).coerceIn(0, mutable.size)
+                mutable.add(targetIdx, song)
+            }
+        } else {
+            if (mutable.isEmpty()) {
+                mutable.add(song)
+                _currentIndex.value = 0
+            } else {
+                val targetIdx = (curIdx + 1).coerceIn(0, mutable.size)
+                mutable.add(targetIdx, song)
+            }
+        }
+        _currentQueue.value = mutable
+        if (!originalQueue.any { it.id == song.id }) {
+            originalQueue = originalQueue + song
+        }
+    }
+
+    fun append(song: Song) {
+        val mutable = _currentQueue.value.toMutableList()
+        val curIdx = _currentIndex.value
+        val existingIdx = mutable.indexOfFirst { it.id == song.id }
+        if (existingIdx >= 0) {
+            if (existingIdx == curIdx) return
+            mutable.removeAt(existingIdx)
+            if (existingIdx < curIdx) {
+                _currentIndex.value = curIdx - 1
+            }
+            mutable.add(song)
+        } else {
+            mutable.add(song)
+            if (mutable.size == 1) {
+                _currentIndex.value = 0
+            }
+        }
+        _currentQueue.value = mutable
+        if (!originalQueue.any { it.id == song.id }) {
+            originalQueue = originalQueue + song
+        }
+    }
 }

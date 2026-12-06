@@ -1,7 +1,8 @@
 package com.afalphy.music.ui.library
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,9 +17,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,10 +34,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +54,7 @@ import com.afalphy.music.ui.components.DownloadProgressRing
 import com.afalphy.music.ui.components.TrackCoverView
 import com.afalphy.music.ui.theme.AppleMusicRed
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListView(
     songs: List<Song>,
@@ -49,6 +63,7 @@ fun SongListView(
 ) {
     val player = MusicApplication.instance.playerController
     val cacheManager = MusicApplication.instance.cacheManager
+    val haptic = LocalHapticFeedback.current
 
     val currentSong by player.currentSong.collectAsState()
     val status by player.playbackStatus.collectAsState()
@@ -82,18 +97,26 @@ fun SongListView(
                 val progress = downloadProgress[song.id]
 
                 val isLastItem = index == songs.lastIndex
+                var showContextMenu by remember { mutableStateOf(false) }
 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isCurrent) AppleMusicRed.copy(alpha = 0.08f) else Color.Transparent)
-                            .clickable { onSongClick(song) }
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isCurrent) AppleMusicRed.copy(alpha = 0.08f) else Color.Transparent)
+                                .combinedClickable(
+                                    onClick = { onSongClick(song) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showContextMenu = true
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         TrackCoverView(
                             song = song,
                             size = 46.dp,
@@ -117,6 +140,21 @@ fun SongListView(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (isDownloading) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    DownloadProgressRing(
+                                        progress = progress,
+                                        size = 15.dp
+                                    )
+                                } else if (isCached) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Downloaded",
+                                        tint = AppleMusicRed.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                                 if (isPlaying) {
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
@@ -170,23 +208,6 @@ fun SongListView(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        // Download / Cache status indicator
-                        if (isDownloading) {
-                            DownloadProgressRing(
-                                progress = progress,
-                                size = 16.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        } else if (isCached) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Downloaded",
-                                tint = AppleMusicRed.copy(alpha = 0.85f),
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-
                         // Duration
                         Text(
                             text = formatDuration(song.duration),
@@ -196,6 +217,95 @@ fun SongListView(
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                             )
                         )
+                    }
+
+                    DropdownMenu(
+                        expanded = showContextMenu,
+                        onDismissRequest = { showContextMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Play Now") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showContextMenu = false
+                                onSongClick(song)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Play Next") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showContextMenu = false
+                                player.queueManager.insertNext(song)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to Queue") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showContextMenu = false
+                                player.queueManager.append(song)
+                            }
+                        )
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                        if (isCached) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Remove from Cache",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    cacheManager.deleteSong(song.id)
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Cache Track") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showContextMenu = false
+                                    cacheManager.startDownload(song)
+                                }
+                            )
+                        }
+                    }
                     }
 
                     if (!isLastItem && !isCurrent) {

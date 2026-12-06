@@ -414,24 +414,7 @@ public struct AlbumDetailView: View {
             }
         }
         .contextMenu {
-            Button {
-                player.playSong(song, in: songs)
-            } label: {
-                Label("Play", systemImage: "play.fill")
-            }
-            if isCached {
-                Button(role: .destructive) {
-                    cacheManager.removeSong(id: song.id)
-                } label: {
-                    Label("Remove Download", systemImage: "trash")
-                }
-            } else {
-                Button {
-                    cacheManager.startAutoCache(for: song)
-                } label: {
-                    Label("Download", systemImage: "arrow.down.circle")
-                }
-            }
+            SongContextMenu(song: song, contextSongs: songs)
         }
     }
 }

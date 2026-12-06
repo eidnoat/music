@@ -9,8 +9,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusPopover: NSPopover?
     
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep playing in background even if main window is closed
-        return false
+        // Keep playing in background if a song is currently playing; otherwise quit
+        let status = AudioPlayerEngine.shared.status
+        return status != .playing && status != .loading
     }
     
     public func applicationWillTerminate(_ notification: Notification) {

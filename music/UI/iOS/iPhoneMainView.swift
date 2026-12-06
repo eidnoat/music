@@ -339,6 +339,9 @@ public struct iPhoneMainView: View {
                     }
                     .tint(.purple)
                 }
+                .contextMenu {
+                    SongContextMenu(song: song, contextSongs: songs)
+                }
             }
         }
         .listStyle(.plain)
