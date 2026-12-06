@@ -59,7 +59,7 @@ public struct MusicApp: App {
 #if os(macOS)
 private struct OpenWindowBridge: View {
     @Environment(\.openWindow) private var openWindow
-    let onRegister: (@MainActor () -> Void) -> Void
+    let onRegister: (@escaping @MainActor () -> Void) -> Void
     
     var body: some View {
         Color.clear
