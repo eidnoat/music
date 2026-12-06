@@ -59,7 +59,7 @@ public struct MenuBarView: View {
             // Actions
             HStack {
                 Button("Mini Player") {
-                    MiniPlayerPanel.shared.makeKeyAndOrderFront(nil)
+                    AppDelegate.shared?.showMiniPlayer()
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12))

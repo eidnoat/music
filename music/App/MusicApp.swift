@@ -26,9 +26,14 @@ public struct MusicApp: App {
                 .tint(Color.appleMusicRed)
                 .accentColor(Color.appleMusicRed)
                 .background(
-                    OpenWindowBridge { openAction in
-                        appDelegate.openMainWindowAction = openAction
-                    }
+                    OpenWindowBridge(
+                        onRegister: { openAction in
+                            appDelegate.openMainWindowAction = openAction
+                        },
+                        onWindow: { window in
+                            appDelegate.configureMainWindow(window)
+                        }
+                    )
                 )
         }
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -60,9 +65,10 @@ public struct MusicApp: App {
 private struct OpenWindowBridge: View {
     @Environment(\.openWindow) private var openWindow
     let onRegister: (@escaping @MainActor () -> Void) -> Void
+    let onWindow: @MainActor (NSWindow) -> Void
     
     var body: some View {
-        Color.clear
+        MainWindowAccessor(onWindow: onWindow)
             .frame(width: 0, height: 0)
             .onAppear {
                 let action = openWindow
@@ -70,6 +76,32 @@ private struct OpenWindowBridge: View {
                     action(id: AppDelegate.mainWindowID)
                 }
             }
+    }
+}
+
+private struct MainWindowAccessor: NSViewRepresentable {
+    let onWindow: @MainActor (NSWindow) -> Void
+    
+    func makeNSView(context: Context) -> WindowObserverView {
+        let view = WindowObserverView()
+        view.onWindow = onWindow
+        return view
+    }
+    
+    func updateNSView(_ nsView: WindowObserverView, context: Context) {
+        nsView.onWindow = onWindow
+    }
+    
+    final class WindowObserverView: NSView {
+        var onWindow: (@MainActor (NSWindow) -> Void)?
+        
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.onWindow?(window)
+            }
+        }
     }
 }
 
@@ -112,7 +144,7 @@ public struct PlaybackCommands: Commands {
                 if panel.isVisible {
                     panel.orderOut(nil)
                 } else {
-                    panel.makeKeyAndOrderFront(nil)
+                    AppDelegate.shared?.showMiniPlayer()
                 }
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])

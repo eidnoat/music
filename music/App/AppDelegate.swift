@@ -8,6 +8,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     
     private var statusItem: NSStatusItem?
     private var statusPopover: NSPopover?
+    private var mainWindowDelegateProxy: MainWindowDelegateProxy?
     @MainActor public var openMainWindowAction: (@MainActor () -> Void)?
     
     @MainActor
@@ -21,15 +22,53 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @MainActor
+    public func configureMainWindow(_ window: NSWindow) {
+        window.animationBehavior = .none
+        guard !(window.delegate is MainWindowDelegateProxy) else { return }
+        let proxy = MainWindowDelegateProxy(
+            originalDelegate: window.delegate,
+            shouldHideInsteadOfClose: {
+                let status = AudioPlayerEngine.shared.status
+                let isPlayingOrLoading = (status == .playing || status == .loading)
+                let hasVisibleMiniPlayer = NSApplication.shared.windows.contains {
+                    $0 is MiniPlayerPanel && $0.isVisible
+                }
+                return isPlayingOrLoading && !hasVisibleMiniPlayer
+            },
+            onHide: {
+                NSApp.hide(nil)
+            }
+        )
+        self.mainWindowDelegateProxy = proxy
+        window.delegate = proxy
+    }
+    
+    @MainActor
     public func showMainWindow() {
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
         if let window = mainWindow, window.isMiniaturized {
             window.deminiaturize(nil)
-        } else if let openMainWindowAction {
-            openMainWindowAction()
-        } else if let window = mainWindow {
-            window.makeKeyAndOrderFront(nil)
+        } else if mainWindow?.isVisible != true {
+            if let openMainWindowAction {
+                openMainWindowAction()
+            } else if let window = mainWindow {
+                window.makeKeyAndOrderFront(nil)
+            }
+        } else {
+            mainWindow?.makeKeyAndOrderFront(nil)
         }
         NSApp.activate()
+    }
+    
+    @MainActor
+    public func showMiniPlayer() {
+        if NSApp.isHidden {
+            mainWindow?.orderOut(nil)
+            NSApp.unhideWithoutActivation()
+        }
+        MiniPlayerPanel.shared.makeKeyAndOrderFront(nil)
     }
     
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -100,6 +139,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+            return false
+        }
         let hasVisibleMainWindow = mainWindow?.isVisible == true
         if !flag || !hasVisibleMainWindow {
             if let window = mainWindow, window.isMiniaturized {
@@ -174,7 +217,52 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc private func dockOpenMiniPlayer() {
-        MiniPlayerPanel.shared.makeKeyAndOrderFront(nil)
+        showMiniPlayer()
+    }
+}
+
+@MainActor
+private final class MainWindowDelegateProxy: NSObject, NSWindowDelegate {
+    nonisolated(unsafe) weak var originalDelegate: NSWindowDelegate?
+    private let shouldHideInsteadOfClose: @MainActor () -> Bool
+    private let onHide: @MainActor () -> Void
+    
+    init(
+        originalDelegate: NSWindowDelegate?,
+        shouldHideInsteadOfClose: @escaping @MainActor () -> Bool,
+        onHide: @escaping @MainActor () -> Void
+    ) {
+        self.originalDelegate = originalDelegate
+        self.shouldHideInsteadOfClose = shouldHideInsteadOfClose
+        self.onHide = onHide
+        super.init()
+    }
+    
+    nonisolated override func responds(to aSelector: Selector!) -> Bool {
+        if aSelector == #selector(NSWindowDelegate.windowShouldClose(_:)) {
+            return true
+        }
+        if super.responds(to: aSelector) {
+            return true
+        }
+        return originalDelegate?.responds(to: aSelector) ?? false
+    }
+    
+    nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if aSelector != #selector(NSWindowDelegate.windowShouldClose(_:)),
+           let original = originalDelegate,
+           original.responds(to: aSelector) {
+            return original
+        }
+        return super.forwardingTarget(for: aSelector)
+    }
+    
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if shouldHideInsteadOfClose() {
+            onHide()
+            return false
+        }
+        return originalDelegate?.windowShouldClose?(sender) ?? true
     }
 }
 #endif
