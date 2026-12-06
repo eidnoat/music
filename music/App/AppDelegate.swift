@@ -216,6 +216,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         AudioPlayerEngine.shared.skipToPrevious()
     }
     
+    @MainActor
     @objc private func dockOpenMiniPlayer() {
         showMiniPlayer()
     }
