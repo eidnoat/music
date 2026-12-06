@@ -43,7 +43,8 @@ public struct MainView: View {
                     }
                 }
         } detail: {
-            HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
                 // Main Content View
                 Group {
                     switch nav.selectedSidebarItem {
@@ -78,14 +79,15 @@ public struct MainView: View {
                         .frame(width: sidePanelWidth)
                         .transition(.move(edge: .trailing))
                 }
-            }
-            .navigationSplitViewColumnWidth(min: 600, ideal: 860)
-            .safeAreaInset(edge: .bottom) {
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                
                 BottomPlayerBar(
                     showLyrics: $showLyrics,
                     showQueue: $showQueue
                 )
             }
+            .navigationSplitViewColumnWidth(min: 600, ideal: 860)
             .toolbar {
                 ToolbarItem {
                     Spacer()
