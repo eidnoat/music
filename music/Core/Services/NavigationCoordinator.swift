@@ -19,13 +19,10 @@ public final class NavigationCoordinator: ObservableObject {
     
     private init() {}
     
+    @MainActor
     public func showSettings() {
         #if os(macOS)
-        for window in NSApplication.shared.windows where !(window is NSPanel) {
-            window.makeKeyAndOrderFront(nil)
-            break
-        }
-        NSApp.activate(ignoringOtherApps: true)
+        AppDelegate.shared?.showMainWindow()
         #endif
         self.selectedSidebarItem = .settings
     }

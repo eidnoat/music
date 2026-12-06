@@ -4,9 +4,33 @@ import SwiftUI
 
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     public static private(set) var shared: AppDelegate?
+    public static let mainWindowID = "main"
     
     private var statusItem: NSStatusItem?
     private var statusPopover: NSPopover?
+    @MainActor public var openMainWindowAction: (@MainActor () -> Void)?
+    
+    @MainActor
+    public var mainWindow: NSWindow? {
+        NSApplication.shared.windows.first { window in
+            !(window is NSPanel)
+                && window.level == .normal
+                && window.styleMask.contains(.titled)
+                && window.canBecomeMain
+        }
+    }
+    
+    @MainActor
+    public func showMainWindow() {
+        if let window = mainWindow, window.isMiniaturized {
+            window.deminiaturize(nil)
+        } else if let openMainWindowAction {
+            openMainWindowAction()
+        } else if let window = mainWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate()
+    }
     
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // Keep playing in background if a song is currently playing; otherwise quit
@@ -32,11 +56,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         
         ThemeManager.shared.apply()
         updateStatusItemVisibility()
-        DispatchQueue.main.async {
-            for window in NSApplication.shared.windows where !(window is NSPanel) {
-                window.minSize = NSSize(width: 850, height: 550)
-            }
-        }
     }
     
     public func updateStatusItemVisibility() {
@@ -81,12 +100,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            for window in NSApplication.shared.windows {
-                if !(window is NSPanel) {
-                    window.makeKeyAndOrderFront(nil)
-                    return true
-                }
+        let hasVisibleMainWindow = mainWindow?.isVisible == true
+        if !flag || !hasVisibleMainWindow {
+            if let window = mainWindow, window.isMiniaturized {
+                window.deminiaturize(nil)
+                return false
+            }
+            if let openMainWindowAction {
+                openMainWindowAction()
+                return false
+            }
+            if let window = mainWindow {
+                window.makeKeyAndOrderFront(nil)
+                return false
             }
         }
         return true

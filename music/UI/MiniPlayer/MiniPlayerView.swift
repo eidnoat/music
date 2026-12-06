@@ -59,7 +59,7 @@ public struct MiniPlayerView: View {
                         
                         Button {
                             MiniPlayerPanel.shared.orderOut(nil)
-                            NSApp.activate(ignoringOtherApps: true)
+                            AppDelegate.shared?.showMainWindow()
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .font(.system(size: 10))

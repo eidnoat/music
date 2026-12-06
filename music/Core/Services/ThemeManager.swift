@@ -142,7 +142,7 @@ public final class ThemeManager: ObservableObject {
         let targetAppearance = currentTheme.nsAppearance
         NSApp?.appearance = targetAppearance
         
-        for window in NSApplication.shared.windows {
+        for window in NSApplication.shared.windows where window.level != .statusBar {
             window.appearance = targetAppearance
             window.invalidateShadow()
         }

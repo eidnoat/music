@@ -19,14 +19,21 @@ public struct MusicApp: App {
     public var body: some Scene {
         #if os(macOS)
         // Main macOS Application Window
-        WindowGroup {
+        Window("Music", id: AppDelegate.mainWindowID) {
             MainView()
+                .frame(minWidth: 850, minHeight: 550)
                 .preferredColorScheme(themeManager.currentTheme.colorScheme)
                 .tint(Color.appleMusicRed)
                 .accentColor(Color.appleMusicRed)
+                .background(
+                    OpenWindowBridge { openAction in
+                        appDelegate.openMainWindowAction = openAction
+                    }
+                )
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1080, height: 700)
+        .windowManagerRole(.principal)
         .commands {
             SidebarCommands()
             CommandGroup(replacing: .appSettings) {
@@ -50,6 +57,22 @@ public struct MusicApp: App {
 }
 
 #if os(macOS)
+private struct OpenWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+    let onRegister: (@MainActor () -> Void) -> Void
+    
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+                let action = openWindow
+                onRegister {
+                    action(id: AppDelegate.mainWindowID)
+                }
+            }
+    }
+}
+
 public struct PlaybackCommands: Commands {
     @ObservedObject var player = AudioPlayerEngine.shared
     

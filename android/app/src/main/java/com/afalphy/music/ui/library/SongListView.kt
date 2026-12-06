@@ -22,9 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.afalphy.music.MusicApplication
 import com.afalphy.music.model.PlaybackStatus
 import com.afalphy.music.model.Song
+import com.afalphy.music.ui.components.AudioWaveformIndicator
 import com.afalphy.music.ui.components.DownloadProgressRing
 import com.afalphy.music.ui.components.TrackCoverView
 import com.afalphy.music.ui.theme.AppleMusicRed
@@ -155,13 +154,12 @@ fun SongListView(
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
-                                if (isPlaying) {
+                                if (isCurrent) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.GraphicEq,
-                                        contentDescription = "Playing",
-                                        tint = AppleMusicRed,
-                                        modifier = Modifier.size(15.dp)
+                                    AudioWaveformIndicator(
+                                        isPlaying = isPlaying,
+                                        color = AppleMusicRed,
+                                        size = 15.dp
                                     )
                                 }
                             }

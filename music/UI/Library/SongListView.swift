@@ -615,9 +615,7 @@ public struct SongListView: View {
     @ViewBuilder
     private func indexCell(for song: Song) -> some View {
         if currentPlayingSongId == song.id {
-            Image(systemName: isAudioPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                .foregroundColor(.appleMusicRed)
-                .font(.system(size: 11))
+            SongPlayingIndicatorCell(isAudioPlaying: isAudioPlaying)
         } else if let idx = songIndexMap[song.id] {
             Text("\(idx)")
                 .foregroundColor(.secondary)
@@ -778,16 +776,32 @@ public struct SongListView: View {
     }
 }
 
+private struct SongPlayingIndicatorCell: View {
+    let isAudioPlaying: Bool
+    @Environment(\.backgroundProminence) private var backgroundProminence
+    
+    var body: some View {
+        Image(systemName: isAudioPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+            .foregroundStyle(backgroundProminence == .increased ? Color.white : Color.appleMusicRed)
+            .font(.system(size: 11))
+    }
+}
+
 private struct ClickableTableCell: View {
     let text: String
     let action: () -> Void
     @State private var isHovered = false
+    @Environment(\.backgroundProminence) private var backgroundProminence
     
     var body: some View {
         Button(action: action) {
             Text(text)
                 .font(.system(size: 12))
-                .foregroundColor(isHovered ? .appleMusicRed : .secondary)
+                .foregroundStyle(
+                    isHovered
+                        ? (backgroundProminence == .increased ? Color.white : Color.appleMusicRed)
+                        : Color.secondary
+                )
                 .underline(isHovered)
                 .lineLimit(1)
         }
@@ -803,6 +817,7 @@ private struct SongTitleCellView: View {
     let isPlaying: Bool
     
     @ObservedObject private var cacheManager = SongCacheManager.shared
+    @Environment(\.backgroundProminence) private var backgroundProminence
     
     var body: some View {
         let isCached = cacheManager.cachedIds.contains(song.id)
@@ -819,7 +834,7 @@ private struct SongTitleCellView: View {
                     progress: cacheManager.downloadProgress[song.id],
                     size: 12,
                     lineWidth: 1.5,
-                    color: .appleMusicRed
+                    color: backgroundProminence == .increased ? .white : .appleMusicRed
                 )
                 .help("Caching audio...")
             } else if isCached {
