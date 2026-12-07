@@ -127,11 +127,13 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
         self.artists = artists
 
         if let currentAlbum = NavigationCoordinator.shared.selectedAlbum,
-           let updated = self.albums.first(where: { $0.id == currentAlbum.id }) {
+           let updated = self.albums.first(where: { $0.id == currentAlbum.id }),
+           updated != currentAlbum {
             NavigationCoordinator.shared.selectedAlbum = updated
         }
         if let currentArtist = NavigationCoordinator.shared.selectedArtist,
-           let updated = self.artists.first(where: { $0.id == currentArtist.id }) {
+           let updated = self.artists.first(where: { $0.id == currentArtist.id }),
+           updated != currentArtist {
             NavigationCoordinator.shared.selectedArtist = updated
         }
     }

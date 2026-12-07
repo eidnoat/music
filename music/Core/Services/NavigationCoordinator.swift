@@ -9,12 +9,23 @@ public enum NavigationItem: Hashable {
     case settings
 }
 
+public struct ArtistScrollRequest: Equatable, Sendable {
+    public let id: UUID
+    public let artistId: String
+
+    public init(id: UUID = UUID(), artistId: String) {
+        self.id = id
+        self.artistId = artistId
+    }
+}
+
 public final class NavigationCoordinator: ObservableObject {
     public static let shared = NavigationCoordinator()
     
     @Published public var selectedSidebarItem: NavigationItem? = .songs
     @Published public var selectedAlbum: Album? = nil
     @Published public var selectedArtist: Artist? = nil
+    @Published public var artistScrollRequest: ArtistScrollRequest? = nil
     @Published public var searchText: String = ""
     
     private init() {}
@@ -32,19 +43,19 @@ public final class NavigationCoordinator: ObservableObject {
         guard !trimmed.isEmpty else { return }
         
         let storage = StorageManager.shared
-        // 1. Exact case-insensitive match
-        if let artist = storage.artists.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) {
-            self.selectedArtist = artist
-            self.selectedSidebarItem = .artists
-            return
-        }
+        // 1. Exact case-insensitive match, then substring fallback
+        let matchedArtist =
+            storage.artists.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) ??
+            storage.artists.first(where: {
+                $0.name.localizedCaseInsensitiveContains(trimmed) || trimmed.localizedCaseInsensitiveContains($0.name)
+            })
         
-        // 2. Substring match fallback
-        if let artist = storage.artists.first(where: {
-            $0.name.localizedCaseInsensitiveContains(trimmed) || trimmed.localizedCaseInsensitiveContains($0.name)
-        }) {
-            self.selectedArtist = artist
-            self.selectedSidebarItem = .artists
+        guard let artist = matchedArtist else { return }
+        let shouldScroll = self.selectedSidebarItem != .artists || self.selectedArtist?.id != artist.id
+        self.selectedArtist = artist
+        self.selectedSidebarItem = .artists
+        if shouldScroll {
+            self.artistScrollRequest = ArtistScrollRequest(artistId: artist.id)
         }
     }
     

@@ -35,16 +35,19 @@ public struct ArtistListView: View {
                 }
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
                 .onAppear {
-                    if let selected = nav.selectedArtist {
+                    if let request = nav.artistScrollRequest {
+                        proxy.scrollTo(request.artistId, anchor: .center)
+                        nav.artistScrollRequest = nil
+                    } else if let selected = nav.selectedArtist {
                         proxy.scrollTo(selected.id, anchor: .center)
                     }
                 }
-                .onChange(of: nav.selectedArtist) { _, newArtist in
-                    if let newArtist = newArtist {
-                        withAnimation {
-                            proxy.scrollTo(newArtist.id, anchor: .center)
-                        }
+                .onChange(of: nav.artistScrollRequest) { _, newRequest in
+                    guard let request = newRequest else { return }
+                    withAnimation {
+                        proxy.scrollTo(request.artistId, anchor: .center)
                     }
+                    nav.artistScrollRequest = nil
                 }
             }
         } detail: {
