@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.afalphy.music.model.ParsedLyrics
@@ -76,6 +77,7 @@ fun SyncedLyricsView(
                     fontSize = if (isActive) 22.sp else 18.sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                     lineHeight = 32.sp,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 10.dp)
