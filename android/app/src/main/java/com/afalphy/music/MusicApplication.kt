@@ -43,6 +43,7 @@ class MusicApplication : Application() {
             val cacheEnabled = preferences.cacheEnabled.first()
             val maxGb = preferences.maxCacheGB.first()
             cacheManager.isEnabled = cacheEnabled
+            cacheManager.wifiOnlyAutoCache = preferences.cacheWifiOnly.first()
             cacheManager.maxSizeGB = maxGb
         }
     }

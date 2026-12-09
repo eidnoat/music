@@ -1,5 +1,8 @@
 import Foundation
 import Combine
+#if canImport(Network)
+import Network
+#endif
 
 public struct CachedTrackInfo: Codable, Identifiable, Sendable {
     public let id: String
@@ -17,6 +20,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     private let ioQueue = DispatchQueue(label: "com.music.cache.io", qos: .utility)
     private let enabledKey = "music.cache.enabled"
     private let maxSizeKey = "music.cache.max_size_gb"
+    private let wifiOnlyKey = "music.cache.wifi_only"
     private let indexFileName = "audio_cache_index.json"
     private let cacheFolder = "AudioCache"
     
@@ -31,6 +35,13 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     
     private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
     private var activeUpgradeTasks: [String: Task<URL, Never>] = [:]
+    /// Songs whose download was started automatically by playback (not by an explicit "Cache Track").
+    private var playbackTriggeredIds: Set<String> = []
+    /// Updated by `pathMonitor`; true on cellular, personal hotspot or Low Data Mode. Guarded by `lock`.
+    private var isMeteredNetwork = false
+    #if canImport(Network)
+    private let pathMonitor = NWPathMonitor()
+    #endif
     private let downloadLimiter = DownloadLimiter(limit: 3)
 
     public let trackCachedSubject = PassthroughSubject<(songId: String, fileUrl: URL), Never>()
@@ -42,6 +53,13 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     @Published public var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: enabledKey)
+        }
+    }
+    
+    /// When true, playback-triggered caching is skipped on metered networks. Manual downloads are unaffected.
+    @Published public var wifiOnlyAutoCache: Bool {
+        didSet {
+            UserDefaults.standard.set(wifiOnlyAutoCache, forKey: wifiOnlyKey)
         }
     }
     
@@ -87,9 +105,24 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
             ?? 5
         
         self.isEnabled = savedEnabled
+        self.wifiOnlyAutoCache = (UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool) ?? true
         self.maxSizeGB = max(1, min(20, savedSize))
         
         loadIndex()
+        startNetworkMonitoring()
+    }
+    
+    private func startNetworkMonitoring() {
+        #if canImport(Network)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let metered = path.isExpensive || path.isConstrained
+            self.lock.lock()
+            self.isMeteredNetwork = metered
+            self.lock.unlock()
+        }
+        pathMonitor.start(queue: ioQueue)
+        #endif
     }
     
     // MARK: - Index Management
@@ -276,6 +309,41 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         enqueueDownload(for: song)
     }
 
+    /// True when automatic (playback-triggered) caching must wait because of the current network.
+    public var isAutoCacheBlockedByNetwork: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return wifiOnlyAutoCache && isMeteredNetwork
+    }
+
+    /// Starts caching on behalf of playback. Honours the Wi-Fi-only setting and can be rolled back
+    /// with `cancelPlaybackCacheIfUnfinished`. Explicit downloads should keep using `startAutoCache`/`downloadSong`.
+    public func startPlaybackCache(for song: Song) {
+        guard isEnabled, !isAutoCacheBlockedByNetwork else { return }
+        guard !isSongCached(id: song.id) else { return }
+
+        lock.lock()
+        if !downloadingSongIds.contains(song.id) {
+            playbackTriggeredIds.insert(song.id)
+        }
+        lock.unlock()
+
+        enqueueDownload(for: song)
+    }
+
+    /// Called when playback leaves a song. Cancels its download only if playback started it and it is
+    /// still below `keepAboveProgress`; manual downloads and nearly-finished ones are kept. Main thread only.
+    public func cancelPlaybackCacheIfUnfinished(songId: String, keepAboveProgress: Double = 0.5) {
+        lock.lock()
+        let isPlaybackTriggered = playbackTriggeredIds.contains(songId)
+        lock.unlock()
+        guard isPlaybackTriggered else { return }
+
+        if (downloadProgress[songId] ?? 0) < keepAboveProgress {
+            cancelCaching(songId: songId)
+        }
+    }
+
     private func enqueueDownload(for song: Song) {
         guard isEnabled else { return }
         guard let remoteId = song.remoteId, !remoteId.isEmpty else { return }
@@ -309,6 +377,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         let task = activeDownloadTasks.removeValue(forKey: songId)
         downloadingSongIds.remove(songId)
+        playbackTriggeredIds.remove(songId)
         lock.unlock()
         
         task?.cancel()
@@ -345,6 +414,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         downloadingSongIds.remove(songId)
+        playbackTriggeredIds.remove(songId)
         activeDownloadTasks.removeValue(forKey: songId)
     }
     

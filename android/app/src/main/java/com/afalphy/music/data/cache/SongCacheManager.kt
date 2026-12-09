@@ -1,6 +1,7 @@
 package com.afalphy.music.data.cache
 
 import android.content.Context
+import android.net.ConnectivityManager
 import com.afalphy.music.data.api.NavidromeClient
 import com.afalphy.music.model.Song
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,16 @@ class SongCacheManager(
     val currentCacheSizeBytes: StateFlow<Long> = _currentCacheSizeBytes.asStateFlow()
 
     var isEnabled: Boolean = true
+
+    /** When true, playback-triggered automatic caching is skipped on metered (cellular / hotspot) networks. */
+    @Volatile
+    var wifiOnlyAutoCache: Boolean = true
+
+    private val connectivityManager: ConnectivityManager? =
+        context.getSystemService(ConnectivityManager::class.java)
+
+    /** Songs whose download was started automatically by playback (as opposed to a manual "Cache Track"). */
+    private val playbackTriggeredIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     var maxSizeGB: Int = 5
         set(value) {
             field = value.coerceIn(1, 20)
@@ -112,6 +123,33 @@ class SongCacheManager(
             return file
         }
         return null
+    }
+
+    /** True when automatic (playback-triggered) caching must be deferred because of the current network. */
+    fun isAutoCacheBlockedByNetwork(): Boolean {
+        if (!wifiOnlyAutoCache) return false
+        return runCatching { connectivityManager?.isActiveNetworkMetered == true }.getOrDefault(false)
+    }
+
+    /**
+     * Starts a download on behalf of playback. Unlike [startDownload] (explicit user action) this one
+     * is cancellable via [cancelPlaybackDownloadIfUnfinished] and honours the Wi-Fi-only setting.
+     */
+    fun startPlaybackDownload(song: Song) {
+        if (!isEnabled || isAutoCacheBlockedByNetwork()) return
+        if (isSongCached(song.id) || activeJobs.containsKey(song.id)) return
+        playbackTriggeredIds.add(song.id)
+        startDownload(song)
+    }
+
+    /**
+     * Called when playback leaves [id]. Cancels the download only if playback started it and it is
+     * still less than [keepAboveProgress] complete; manual downloads and nearly-done ones are kept.
+     */
+    fun cancelPlaybackDownloadIfUnfinished(id: String, keepAboveProgress: Double = 0.5) {
+        if (!playbackTriggeredIds.contains(id)) return
+        val progress = _downloadProgress.value[id] ?: 0.0
+        if (progress < keepAboveProgress) cancelDownload(id)
     }
 
     fun startDownload(song: Song) {
@@ -177,6 +215,7 @@ class SongCacheManager(
                     if (temp.exists()) temp.delete()
                 } finally {
                     activeJobs.remove(song.id)
+                    playbackTriggeredIds.remove(song.id)
                     _downloadingIds.value = _downloadingIds.value - song.id
                     _downloadProgress.value = _downloadProgress.value - song.id
                 }
@@ -186,6 +225,7 @@ class SongCacheManager(
     }
 
     fun cancelDownload(id: String) {
+        playbackTriggeredIds.remove(id)
         activeJobs.remove(id)?.cancel()
         _downloadingIds.value = _downloadingIds.value - id
         _downloadProgress.value = _downloadProgress.value - id

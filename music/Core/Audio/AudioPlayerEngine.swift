@@ -36,6 +36,9 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     
     private let playQueue = PlayQueueManager.shared
     private var scrobbledCurrentSong = false
+    /// Remote songs are cached only after min(15 s, 25 % of the track) of playback, not on tap.
+    private var playbackCacheTriggered = false
+    private let playbackCacheDelay: TimeInterval = 15.0
     private var isSeeking = false
     private var seekGeneration = 0
     private var playbackGeneration = 0
@@ -144,6 +147,12 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             triggerScrobbleAndPlayCount(for: previousSong)
         }
         
+        // Leaving the previous track: drop its auto-started download unless it is nearly done.
+        if let previousSong = self.currentSong, previousSong.id != song.id {
+            SongCacheManager.shared.cancelPlaybackCacheIfUnfinished(songId: previousSong.id)
+        }
+        self.playbackCacheTriggered = false
+        
         self.seekGeneration += 1
         self.isSeeking = false
         self.shouldPlayAfterPreparation = true
@@ -234,7 +243,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             )
 
             if SongCacheManager.shared.isEnabled {
-                SongCacheManager.shared.startAutoCache(for: song)
+                // Deferred: see maybeStartPlaybackCache(at:), driven by the time observer.
             } else if mayBeFLAC, let remoteId = song.remoteId {
                 startEphemeralFLACConversion(for: song, remoteId: remoteId, fallbackStreamUrl: url)
             }
@@ -702,6 +711,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         guard player.currentItem != nil else { return }
         let shouldResume = (self.status == .playing || self.status == .loading)
 
+        // A manual seek into the track means the user is really listening: start caching now.
+        if targetSeconds > 1 {
+            maybeStartPlaybackCache(at: targetSeconds, force: true)
+        }
+
         if self.isPlayingRawRemoteFLAC {
             let readyLocalUrl = (self.currentSong.flatMap { SongCacheManager.shared.getCachedFileUrl(for: $0) } ?? self.ephemeralLocalUrl)
             if let localUrl = readyLocalUrl, !AudioTranscoder.isFLACFile(at: localUrl) {
@@ -821,6 +835,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 }
             }
             
+            self.maybeStartPlaybackCache(at: seconds)
+            
             // Scrobble & play count trigger (> 50% duration or > 4 minutes)
             if !self.scrobbledCurrentSong && self.duration > 0 {
                 if seconds > (self.duration / 2.0) || seconds > 240 {
@@ -828,6 +844,23 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 }
             }
         }
+    }
+    
+    /// - Parameter force: skips the time threshold; used when the user seeks, which signals real listening.
+    private func maybeStartPlaybackCache(at seconds: TimeInterval, force: Bool = false) {
+        guard !playbackCacheTriggered, let song = currentSong else { return }
+        let cache = SongCacheManager.shared
+        guard cache.isEnabled else { return }
+        if cache.isSongCached(id: song.id) {
+            playbackCacheTriggered = true
+            return
+        }
+        let threshold = duration > 0 ? min(playbackCacheDelay, duration * 0.25) : playbackCacheDelay
+        guard force || seconds >= threshold else { return }
+        // Metered network: keep checking, so caching starts if the device joins Wi-Fi mid-track.
+        guard !cache.isAutoCacheBlockedByNetwork else { return }
+        playbackCacheTriggered = true
+        cache.startPlaybackCache(for: song)
     }
     
     private func triggerScrobbleAndPlayCount(for song: Song? = nil) {
@@ -878,6 +911,9 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         timeControlObservation?.invalidate()
         timeControlObservation = nil
         resetPlaybackPreparationState()
+        if let song = self.currentSong {
+            SongCacheManager.shared.cancelPlaybackCacheIfUnfinished(songId: song.id)
+        }
         self.seekGeneration += 1
         self.isSeeking = false
         flushCurrentPlayerItem()

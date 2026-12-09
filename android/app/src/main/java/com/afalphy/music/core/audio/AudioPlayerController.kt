@@ -31,6 +31,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Listening time after which a streamed track is cached (or 25 % of the track, whichever is shorter). */
+private const val PLAYBACK_CACHE_DELAY_MS = 15_000L
+
 class AudioPlayerController(
     private val context: Context,
     private val navidromeClient: NavidromeClient,
@@ -69,6 +72,7 @@ class AudioPlayerController(
 
     private var tickerJob: Job? = null
     private var scrobbledCurrentSong = false
+    private var playbackCacheTriggered = false
 
     init {
         initializeController()
@@ -96,6 +100,11 @@ class AudioPlayerController(
     }
 
     private fun loadAndPlay(song: Song) {
+        // Leaving the previous track: drop its auto-started download unless it is nearly done.
+        _currentSong.value?.takeIf { it.id != song.id }?.let {
+            cacheManager.cancelPlaybackDownloadIfUnfinished(it.id)
+        }
+        playbackCacheTriggered = false
         _currentSong.value = song
         _playbackStatus.value = PlaybackStatus.LOADING
         _currentPositionMs.value = 0L
@@ -133,8 +142,7 @@ class AudioPlayerController(
                 _errorMessage.value = "Could not resolve stream URL"
                 return
             }
-            // Trigger automatic background caching if enabled
-            cacheManager.startDownload(song)
+            // Caching is deferred until the user has actually listened for a while (see maybeStartPlaybackCache).
             Uri.parse(streamUrl)
         }
 
@@ -207,6 +215,8 @@ class AudioPlayerController(
         _currentPositionMs.value = positionMs
         mediaController?.seekTo(positionMs)
         updateLyricIndex(positionMs)
+        // A manual seek into the track means the user is really listening: start caching now.
+        if (positionMs > 1000L) maybeStartPlaybackCache(positionMs, _durationMs.value, force = true)
     }
 
     fun setVolume(vol: Float) {
@@ -253,7 +263,9 @@ class AudioPlayerController(
                     if (dur > 0) _durationMs.value = dur
 
                     updateLyricIndex(pos)
-                    checkScrobble(pos, if (dur > 0) dur else (_durationMs.value))
+                    val effectiveDur = if (dur > 0) dur else (_durationMs.value)
+                    checkScrobble(pos, effectiveDur)
+                    maybeStartPlaybackCache(pos, effectiveDur)
                 }
                 delay(250)
             }
@@ -280,6 +292,26 @@ class AudioPlayerController(
             }
         }
         _activeLyricIndex.value = found
+    }
+
+    /**
+     * Starts caching the current (streamed) track once the user has listened for
+     * min(15 s, 25 % of the track), or has seeked past that point.
+     */
+    private fun maybeStartPlaybackCache(posMs: Long, durMs: Long, force: Boolean = false) {
+        if (playbackCacheTriggered) return
+        val song = _currentSong.value ?: return
+        if (!cacheManager.isEnabled) return
+        if (cacheManager.isSongCached(song.id)) {
+            playbackCacheTriggered = true
+            return
+        }
+        val thresholdMs = if (durMs > 0) minOf(PLAYBACK_CACHE_DELAY_MS, durMs / 4) else PLAYBACK_CACHE_DELAY_MS
+        if (!force && posMs < thresholdMs) return
+        // Metered network: keep checking, so caching starts if the device joins Wi-Fi mid-track.
+        if (cacheManager.isAutoCacheBlockedByNetwork()) return
+        playbackCacheTriggered = true
+        cacheManager.startPlaybackDownload(song)
     }
 
     private fun checkScrobble(posMs: Long, durMs: Long) {

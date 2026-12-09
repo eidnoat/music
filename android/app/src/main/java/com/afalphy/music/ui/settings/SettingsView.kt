@@ -83,6 +83,7 @@ fun SettingsView(
     var syncMessage by remember { mutableStateOf<String?>(null) }
 
     val cacheEnabled by preferences.cacheEnabled.collectAsState(initial = true)
+    val cacheWifiOnly by preferences.cacheWifiOnly.collectAsState(initial = true)
     val maxCacheGB by preferences.maxCacheGB.collectAsState(initial = 5)
     val currentCacheBytes by cacheManager.currentCacheSizeBytes.collectAsState()
     val appTheme by preferences.appTheme.collectAsState(initial = "SYSTEM")
@@ -284,7 +285,7 @@ fun SettingsView(
         )
 
         Text(
-            text = "Automatically caches played songs to local disk for faster playback and offline listening.",
+            text = "Caches songs you actually listen to (after 15 seconds or 25% of the track) to local disk for faster playback and offline listening.",
             style = MaterialTheme.typography.bodySmall.copy(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
@@ -317,6 +318,39 @@ fun SettingsView(
         }
 
         if (cacheEnabled) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-cache on Wi-Fi only",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Skip automatic caching on cellular or metered networks. Manual downloads are not affected.",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+                Switch(
+                    checked = cacheWifiOnly,
+                    onCheckedChange = {
+                        scope.launch {
+                            preferences.setCacheWifiOnly(it)
+                            cacheManager.wifiOnlyAutoCache = it
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = AppleMusicRed
+                    )
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
