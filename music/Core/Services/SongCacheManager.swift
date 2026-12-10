@@ -1,5 +1,9 @@
 import Foundation
 import Combine
+import Network
+#if canImport(Darwin)
+import Darwin
+#endif
 
 public struct CachedTrackInfo: Codable, Identifiable, Sendable {
     public let id: String
@@ -17,6 +21,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     private let ioQueue = DispatchQueue(label: "com.music.cache.io", qos: .utility)
     private let enabledKey = "music.cache.enabled"
     private let maxSizeKey = "music.cache.max_size_gb"
+    private let wifiOnlyKey = "music.cache.wifi_only"
     private let indexFileName = "audio_cache_index.json"
     private let cacheFolder = "AudioCache"
     
@@ -44,6 +49,20 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
             UserDefaults.standard.set(isEnabled, forKey: enabledKey)
         }
     }
+
+    /// When true, playback-triggered cache downloads only run on an unmetered (Wi-Fi or
+    /// wired) connection. Explicit downloads the user asked for always run regardless.
+    @Published public var wifiOnlyDownloads: Bool {
+        didSet {
+            UserDefaults.standard.set(wifiOnlyDownloads, forKey: wifiOnlyKey)
+        }
+    }
+
+    private let pathMonitor = NWPathMonitor()
+    private let pathQueue = DispatchQueue(label: "com.music.cache.path")
+    /// Latest known reachability snapshot. Written on `pathQueue`, read under `lock`.
+    private var isOnUnmeteredPath = true
+    private var didStartPathMonitor = false
     
     @Published public var maxSizeGB: Int {
         didSet {
@@ -87,13 +106,50 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         let savedSize = (UserDefaults.standard.object(forKey: maxSizeKey) as? Int)
             ?? (UserDefaults.standard.object(forKey: "sylvakru.cache.max_size_gb") as? Int)
             ?? 5
+        let savedWifiOnly = UserDefaults.standard.bool(forKey: wifiOnlyKey)
         
         self.isEnabled = savedEnabled
         self.maxSizeGB = max(1, min(20, savedSize))
+        self.wifiOnlyDownloads = savedWifiOnly
+        
+        startPathMonitoring()
         
         loadIndex()
     }
     
+    // MARK: - Network Gating
+
+    /// Starts observing network path changes so `isOnUnmeteredPath` stays current. Assumes an
+    /// unmetered path until the first callback arrives, so a missing callback never blocks caching.
+    private func startPathMonitoring() {
+        lock.lock()
+        guard !didStartPathMonitor else {
+            lock.unlock()
+            return
+        }
+        didStartPathMonitor = true
+        lock.unlock()
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            // `.isExpensive` covers cellular and personal-hotspot; wired and Wi-Fi are not.
+            let unmetered = path.status == .satisfied && !path.isExpensive
+            self.lock.lock()
+            self.isOnUnmeteredPath = unmetered
+            self.lock.unlock()
+        }
+        pathMonitor.start(queue: pathQueue)
+    }
+
+    /// True when a playback-triggered cache download is allowed to start right now.
+    private func mayStartAutoDownload() -> Bool {
+        guard wifiOnlyDownloads else { return true }
+        lock.lock()
+        let unmetered = isOnUnmeteredPath
+        lock.unlock()
+        return unmetered
+    }
+
     // MARK: - Index Management
     
     private func loadIndex() {
@@ -292,6 +348,8 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         guard isEnabled else { return }
         guard let remoteId = song.remoteId, !remoteId.isEmpty else { return }
         guard !isSongCached(id: song.id) else { return }
+        // Background caching is what users want gated on Wi-Fi; an explicit request is not.
+        guard !isAuto || mayStartAutoDownload() else { return }
 
         lock.lock()
         guard !downloadingSongIds.contains(song.id) else {

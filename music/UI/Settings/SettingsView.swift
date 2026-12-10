@@ -85,6 +85,14 @@ public struct SettingsView: View {
                     
                     if cacheManager.isEnabled {
                         VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Download only on Wi-Fi", isOn: $cacheManager.wifiOnlyDownloads)
+                                .toggleStyle(.switch)
+                                .frame(maxWidth: 320)
+
+                            Text("Automatically cached songs wait for an unmetered network. Tracks you cache manually always download.")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+
                             HStack {
                                 Text("Max Cache Size:")
                                     .font(.system(size: 13, weight: .medium))

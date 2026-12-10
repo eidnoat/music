@@ -2,6 +2,7 @@ package com.afalphy.music.data.cache
 
 import android.content.Context
 import com.afalphy.music.data.api.NavidromeClient
+import com.afalphy.music.data.network.NetworkStatus
 import com.afalphy.music.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,12 @@ class SongCacheManager(
 
     var isEnabled: Boolean = true
     var maxSizeGB: Int = 5
+
+    /**
+     * When true, automatic (playback-triggered) cache downloads only run on unmetered
+     * networks. Explicit user requests via [startDownload] bypass this gate.
+     */
+    var wifiOnlyDownloads: Boolean = false
         set(value) {
             field = value.coerceIn(1, 20)
             scope.launch { evictOldestIfNeeded() }
@@ -137,6 +144,9 @@ class SongCacheManager(
 
     private fun enqueueDownload(song: Song, isAuto: Boolean) {
         if (!isEnabled || isSongCached(song.id) || activeJobs.containsKey(song.id)) return
+
+        // Background caching is the thing users want gated on Wi-Fi; an explicit tap is not.
+        if (isAuto && wifiOnlyDownloads && !NetworkStatus.isUnmetered(context)) return
 
         if (isAuto) {
             autoDownloadIds.add(song.id)

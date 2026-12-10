@@ -18,6 +18,7 @@ class AppPreferences(private val context: Context) {
         val KEY_USERNAME = stringPreferencesKey("navidrome_username")
         val KEY_CACHE_ENABLED = booleanPreferencesKey("audio_cache_enabled")
         val KEY_MAX_CACHE_GB = intPreferencesKey("audio_cache_max_gb")
+        val KEY_WIFI_ONLY_CACHE = booleanPreferencesKey("audio_cache_wifi_only")
         val KEY_THEME = stringPreferencesKey("app_theme") // "SYSTEM", "LIGHT", "DARK"
         val KEY_SONG_SORT = stringPreferencesKey("song_sort_option")
         val KEY_SONG_SORT_ASC = booleanPreferencesKey("song_sort_asc")
@@ -27,6 +28,7 @@ class AppPreferences(private val context: Context) {
     val username: Flow<String> = context.dataStore.data.map { it[KEY_USERNAME] ?: "" }
     val cacheEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_CACHE_ENABLED] ?: true }
     val maxCacheGB: Flow<Int> = context.dataStore.data.map { it[KEY_MAX_CACHE_GB] ?: 5 }
+    val wifiOnlyCache: Flow<Boolean> = context.dataStore.data.map { it[KEY_WIFI_ONLY_CACHE] ?: false }
     val appTheme: Flow<String> = context.dataStore.data.map { it[KEY_THEME] ?: "SYSTEM" }
     val songSortOption: Flow<String> = context.dataStore.data.map { it[KEY_SONG_SORT] ?: "TITLE" }
     val songSortAsc: Flow<Boolean> = context.dataStore.data.map { it[KEY_SONG_SORT_ASC] ?: true }
@@ -54,6 +56,10 @@ class AppPreferences(private val context: Context) {
     suspend fun setMaxCacheGB(sizeGB: Int) {
         val clamped = sizeGB.coerceIn(1, 20)
         context.dataStore.edit { it[KEY_MAX_CACHE_GB] = clamped }
+    }
+
+    suspend fun setWifiOnlyCache(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_WIFI_ONLY_CACHE] = enabled }
     }
 
     suspend fun setAppTheme(theme: String) {

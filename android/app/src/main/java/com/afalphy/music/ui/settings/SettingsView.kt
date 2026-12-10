@@ -84,6 +84,7 @@ fun SettingsView(
 
     val cacheEnabled by preferences.cacheEnabled.collectAsState(initial = true)
     val maxCacheGB by preferences.maxCacheGB.collectAsState(initial = 5)
+    val wifiOnlyCache by preferences.wifiOnlyCache.collectAsState(initial = false)
     val currentCacheBytes by cacheManager.currentCacheSizeBytes.collectAsState()
     val appTheme by preferences.appTheme.collectAsState(initial = "SYSTEM")
 
@@ -317,6 +318,40 @@ fun SettingsView(
         }
 
         if (cacheEnabled) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Download only on Wi-Fi",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Automatic caching waits for an unmetered network. Manual downloads are never blocked.",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        ),
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Switch(
+                    checked = wifiOnlyCache,
+                    onCheckedChange = {
+                        scope.launch {
+                            preferences.setWifiOnlyCache(it)
+                            cacheManager.wifiOnlyDownloads = it
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = AppleMusicRed
+                    )
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
