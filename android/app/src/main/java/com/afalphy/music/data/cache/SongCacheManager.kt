@@ -2,6 +2,7 @@ package com.afalphy.music.data.cache
 
 import android.content.Context
 import com.afalphy.music.data.api.NavidromeClient
+import com.afalphy.music.data.network.NetworkStatus
 import com.afalphy.music.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,9 @@ class SongCacheManager(
     private val downloadSemaphore = Semaphore(3) // Max 3 concurrent downloads
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
+    /** Song IDs whose in-flight download was triggered by playback rather than a user action. */
+    private val autoDownloadIds = ConcurrentHashMap.newKeySet<String>()
+
     private val cachedTracks = ConcurrentHashMap<String, CachedTrackInfo>()
 
     private val _cachedSongIds = MutableStateFlow<Set<String>>(emptySet())
@@ -66,6 +70,12 @@ class SongCacheManager(
             field = value.coerceIn(1, 20)
             scope.launch { evictOldestIfNeeded() }
         }
+
+    /**
+     * When true, automatic (playback-triggered) cache downloads only run on unmetered
+     * networks. Explicit user requests via [startDownload] bypass this gate.
+     */
+    var wifiOnlyDownloads: Boolean = false
 
     init {
         loadIndex()
@@ -115,7 +125,35 @@ class SongCacheManager(
     }
 
     fun startDownload(song: Song) {
+        enqueueDownload(song, isAuto = false)
+    }
+
+    /** Playback-triggered cache attempt. Skipped when the user skipped away from the track. */
+    fun startAutoDownload(song: Song) {
+        enqueueDownload(song, isAuto = true)
+    }
+
+    /**
+     * Cancels an automatic download for [id] but never an explicit user request for the
+     * same track. Used when the user skips past a song that was being auto-cached.
+     */
+    fun cancelAutoDownload(id: String) {
+        if (!autoDownloadIds.contains(id)) return
+        cancelDownload(id)
+    }
+
+    private fun enqueueDownload(song: Song, isAuto: Boolean) {
         if (!isEnabled || isSongCached(song.id) || activeJobs.containsKey(song.id)) return
+
+        // Background caching is the thing users want gated on Wi-Fi; an explicit tap is not.
+        if (isAuto && wifiOnlyDownloads && !NetworkStatus.isUnmetered(context)) return
+
+        if (isAuto) {
+            autoDownloadIds.add(song.id)
+        } else {
+            // An explicit request for the same track supersedes a pending auto-cache job.
+            autoDownloadIds.remove(song.id)
+        }
 
         val job = scope.launch {
             downloadSemaphore.withPermit {
@@ -177,6 +215,7 @@ class SongCacheManager(
                     if (temp.exists()) temp.delete()
                 } finally {
                     activeJobs.remove(song.id)
+                    autoDownloadIds.remove(song.id)
                     _downloadingIds.value = _downloadingIds.value - song.id
                     _downloadProgress.value = _downloadProgress.value - song.id
                 }
@@ -187,6 +226,7 @@ class SongCacheManager(
 
     fun cancelDownload(id: String) {
         activeJobs.remove(id)?.cancel()
+        autoDownloadIds.remove(id)
         _downloadingIds.value = _downloadingIds.value - id
         _downloadProgress.value = _downloadProgress.value - id
         File(cacheDir, "$id.tmp").delete()

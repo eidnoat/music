@@ -42,8 +42,10 @@ class MusicApplication : Application() {
 
             val cacheEnabled = preferences.cacheEnabled.first()
             val maxGb = preferences.maxCacheGB.first()
+            val wifiOnly = preferences.wifiOnlyCache.first()
             cacheManager.isEnabled = cacheEnabled
             cacheManager.maxSizeGB = maxGb
+            cacheManager.wifiOnlyDownloads = wifiOnly
         }
     }
 
