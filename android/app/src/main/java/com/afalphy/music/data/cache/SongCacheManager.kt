@@ -83,6 +83,13 @@ class SongCacheManager(
     /** Tracks currently being copied from the stream cache into the audio cache. */
     private val promotingIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Id of the track ExoPlayer is currently streaming; set by the player controller. */
+    @Volatile
+    var playingStreamId: String? = null
+
+    /** Tracks the user explicitly asked to cache ("Cache Track") that are being filled by the player's own stream. */
+    private val manualStreamIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     @Volatile
     private var meteredCheckedAtMs = 0L
 
@@ -162,7 +169,12 @@ class SongCacheManager(
     // background once the player moves on.
 
     /** True while ExoPlayer should keep downloading beyond its normal look-ahead so the whole track gets cached. */
-    fun wantsFullStreamBuffer(): Boolean = isEnabled && !isAutoCacheBlockedByNetwork()
+    fun wantsFullStreamBuffer(): Boolean {
+        if (!isEnabled) return false
+        // An explicit "Cache Track" on the playing song overrides the Wi-Fi-only rule.
+        if (playingStreamId?.let { manualStreamIds.contains(it) } == true) return true
+        return !isAutoCacheBlockedByNetwork()
+    }
 
     /**
      * Call periodically while [song] is playing and when ExoPlayer stops loading. Reflects progress in
@@ -185,6 +197,7 @@ class SongCacheManager(
      * is left as a partial entry in the (LRU-bounded) stream cache, which also speeds up a quick replay.
      */
     fun onPlaybackLeft(song: Song) {
+        val manual = manualStreamIds.remove(song.id)
         if (!isEnabled) {
             clearStreamUi(song.id)
             return
@@ -196,8 +209,11 @@ class SongCacheManager(
         }
         val fraction = StreamCache.cachedFraction(context, song.id)
         when {
+            fraction == null && manual -> startLegacyDownload(song) // the stream never resolved a length
             fraction == null -> clearStreamUi(song.id)
             fraction >= 1.0 -> promoteStreamedSong(song, removeStreamCopy = true)
+            // The user explicitly asked for this track: finish it whatever the network or progress.
+            manual -> finishStreamedSongInBackground(song)
             fraction >= BACKGROUND_FINISH_FRACTION && !isAutoCacheBlockedByNetwork() -> finishStreamedSongInBackground(song)
             else -> clearStreamUi(song.id)
         }
@@ -338,7 +354,37 @@ class SongCacheManager(
         evictOldestIfNeeded()
     }
 
+    /**
+     * Explicit "Cache Track". Reuses bytes that were already streamed instead of downloading the file a
+     * second time: the track being played is completed by the player's own stream, a partially streamed
+     * one is finished with a [CacheWriter]. Only tracks with nothing in the stream cache are downloaded
+     * from scratch.
+     */
     fun startDownload(song: Song) {
+        if (!isEnabled || isSongCached(song.id) || activeJobs.containsKey(song.id) || promotingIds.contains(song.id)) return
+
+        if (playingStreamId == song.id) {
+            // ExoPlayer is reading this track right now; a second connection would only compete with it.
+            manualStreamIds.add(song.id)
+            _downloadingIds.value = _downloadingIds.value + song.id
+            _downloadProgress.value = _downloadProgress.value + (song.id to
+                (StreamCache.cachedFraction(context, song.id) ?: 0.05).coerceAtLeast(0.05))
+            checkStreamedSong(song)
+            return
+        }
+
+        val fraction = StreamCache.cachedFraction(context, song.id)
+        if (fraction != null && fraction > 0.0) {
+            if (fraction >= 1.0) promoteStreamedSong(song, removeStreamCopy = true)
+            else finishStreamedSongInBackground(song)
+            return
+        }
+
+        startLegacyDownload(song)
+    }
+
+    /** Standalone download of the original file, independent of playback. */
+    private fun startLegacyDownload(song: Song) {
         if (!isEnabled || isSongCached(song.id) || activeJobs.containsKey(song.id)) return
 
         val job = scope.launch {
@@ -393,6 +439,7 @@ class SongCacheManager(
     }
 
     fun cancelDownload(id: String) {
+        manualStreamIds.remove(id)
         activeWriters.remove(id)?.cancel()
         activeJobs.remove(id)?.cancel()
         _downloadingIds.value = _downloadingIds.value - id

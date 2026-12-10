@@ -104,6 +104,7 @@ class AudioPlayerController(
         _currentSong.value?.takeIf { it.id != song.id }?.let { cacheManager.onPlaybackLeft(it) }
         // A background writer finishing this track must not compete with the player for the same bytes.
         cacheManager.cancelStreamWriter(song.id)
+        cacheManager.playingStreamId = song.id
         lastStreamCachePollMs = 0L
         _currentSong.value = song
         _playbackStatus.value = PlaybackStatus.LOADING
@@ -336,6 +337,7 @@ class AudioPlayerController(
                     } else {
                         _playbackStatus.value = PlaybackStatus.STOPPED
                         _currentSong.value?.let { cacheManager.onPlaybackLeft(it) }
+                        cacheManager.playingStreamId = null
                     }
                 }
                 Player.STATE_IDLE -> {
