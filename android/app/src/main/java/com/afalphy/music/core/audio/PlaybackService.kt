@@ -2,6 +2,7 @@ package com.afalphy.music.core.audio
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -33,16 +34,25 @@ class PlaybackService : MediaSessionService() {
         // One network stream for playback and caching: ExoPlayer reads through StreamCache, which
         // persists the bytes as they arrive; SongCacheManager promotes finished tracks to the audio cache.
         val cacheManager = MusicApplication.instance.cacheManager
-        val dataSourceFactory = StreamCache.playbackDataSourceFactory(this) { cacheManager.isEnabled }
-        val loadControl = StreamCachingLoadControl(DefaultLoadControl()) { cacheManager.wantsFullStreamBuffer() }
-
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
+        player = try {
+            val dataSourceFactory = StreamCache.playbackDataSourceFactory(this) { cacheManager.isEnabled }
+            val loadControl = StreamCachingLoadControl(DefaultLoadControl()) { cacheManager.wantsFullStreamBuffer() }
+            ExoPlayer.Builder(this)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .setLoadControl(loadControl)
+                .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build()
+        } catch (e: Exception) {
+            // Caching is an optimisation: if wiring it up fails, keep playing through plain HTTP.
+            Log.e(TAG, "Caching player setup failed, falling back to plain playback", e)
+            ExoPlayer.Builder(this)
+                .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build()
+        }
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
@@ -77,5 +87,9 @@ class PlaybackService : MediaSessionService() {
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaSession.MediaItemsWithStartPosition> {
             return super.onPlaybackResumption(mediaSession, controller)
         }
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
     }
 }

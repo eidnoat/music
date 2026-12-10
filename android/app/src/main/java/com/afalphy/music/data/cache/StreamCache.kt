@@ -16,7 +16,11 @@ import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import java.io.File
 
 /**
@@ -173,13 +177,38 @@ object StreamCache {
 class StreamCachingLoadControl(
     private val delegate: LoadControl,
     private val wantsFullBuffer: () -> Boolean
-) : LoadControl by delegate {
+) : LoadControl {
+
+    // Every method is forwarded explicitly: in media3 1.4.1 the interface defaults throw
+    // "not implemented" (e.g. getBackBufferDurationUs), and Kotlin's `by delegate` does not
+    // forward them, which crashes ExoPlayer's constructor.
+
+    override fun onPrepared(parameters: LoadControl.Parameters) = delegate.onPrepared(parameters)
+
+    override fun onTracksSelected(
+        parameters: LoadControl.Parameters,
+        renderers: Array<out ExoPlayer>,
+        trackGroups: TrackGroupArray,
+        trackSelections: Array<out ExoTrackSelection>
+    ) = delegate.onTracksSelected(parameters, renderers, trackGroups, trackSelections)
+
+    override fun onStopped() = delegate.onStopped()
+
+    override fun onReleased() = delegate.onReleased()
+
+    override fun getAllocator(): DefaultAllocator = delegate.allocator
+
+    override fun getBackBufferDurationUs(): Long = delegate.backBufferDurationUs
+
+    override fun retainBackBufferFromKeyframe(): Boolean = delegate.retainBackBufferFromKeyframe()
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         // Always consult the delegate: it keeps internal hysteresis state.
         val stockDecision = delegate.shouldContinueLoading(parameters)
         if (stockDecision) return true
-        return wantsFullBuffer() && delegate.allocator.totalBytesAllocated < MAX_BUFFERED_BYTES
+        // Read through this class: `delegate` is typed as LoadControl and the interface default throws.
+        val allocator = getAllocator()
+        return wantsFullBuffer() && allocator.totalBytesAllocated < MAX_BUFFERED_BYTES
     }
 
     private companion object {
