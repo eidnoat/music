@@ -79,7 +79,7 @@ public struct SettingsView: View {
                     ))
                     .toggleStyle(.switch)
                     
-                    Text("Caches songs you actually listen to (after 15 seconds or 25% of the track) to local disk for faster playback and offline listening.")
+                    Text("Songs you play are saved to local disk while they stream (playback and caching share one download) for faster replay and offline listening.")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                     
@@ -88,7 +88,7 @@ public struct SettingsView: View {
                             Toggle("Auto-cache on Wi-Fi only", isOn: $cacheManager.wifiOnlyAutoCache)
                                 .toggleStyle(.switch)
                             
-                            Text("Skip automatic caching on cellular, personal hotspot or Low Data Mode networks. Manual downloads are not affected.")
+                            Text("Don't cache while playing on cellular, personal hotspot or Low Data Mode networks. Manual downloads are not affected.")
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                             

@@ -2,9 +2,14 @@ package com.afalphy.music.data.cache
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.CacheWriter
 import com.afalphy.music.data.api.NavidromeClient
 import com.afalphy.music.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +26,9 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
@@ -70,8 +77,18 @@ class SongCacheManager(
     private val connectivityManager: ConnectivityManager? =
         context.getSystemService(ConnectivityManager::class.java)
 
-    /** Songs whose download was started automatically by playback (as opposed to a manual "Cache Track"). */
-    private val playbackTriggeredIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Background writers that finish a partially streamed track after the player moved on. */
+    private val activeWriters = ConcurrentHashMap<String, CacheWriter>()
+
+    /** Tracks currently being copied from the stream cache into the audio cache. */
+    private val promotingIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    private var meteredCheckedAtMs = 0L
+
+    @Volatile
+    private var meteredValue = false
+
     var maxSizeGB: Int = 5
         set(value) {
             field = value.coerceIn(1, 20)
@@ -128,28 +145,197 @@ class SongCacheManager(
     /** True when automatic (playback-triggered) caching must be deferred because of the current network. */
     fun isAutoCacheBlockedByNetwork(): Boolean {
         if (!wifiOnlyAutoCache) return false
-        return runCatching { connectivityManager?.isActiveNetworkMetered == true }.getOrDefault(false)
+        val now = SystemClock.elapsedRealtime()
+        if (now - meteredCheckedAtMs > METERED_CACHE_MS) {
+            meteredValue = runCatching { connectivityManager?.isActiveNetworkMetered == true }.getOrDefault(false)
+            meteredCheckedAtMs = now
+        }
+        return meteredValue
+    }
+
+    // region Shared playback stream
+    //
+    // ExoPlayer reads remote tracks through StreamCache (a block cache inside its data source), so the
+    // bytes it downloads to play are persisted as they arrive: one network stream for both purposes.
+    // This manager (a) lets the player buffer the whole track when caching is wanted, (b) copies a
+    // complete track into the regular audio cache, and (c) finishes half-streamed tracks in the
+    // background once the player moves on.
+
+    /** True while ExoPlayer should keep downloading beyond its normal look-ahead so the whole track gets cached. */
+    fun wantsFullStreamBuffer(): Boolean = isEnabled && !isAutoCacheBlockedByNetwork()
+
+    /**
+     * Call periodically while [song] is playing and when ExoPlayer stops loading. Reflects progress in
+     * the UI and promotes the track into the audio cache as soon as every byte is on disk.
+     */
+    fun checkStreamedSong(song: Song) {
+        if (!isEnabled || isSongCached(song.id) || promotingIds.contains(song.id)) return
+        val fraction = StreamCache.cachedFraction(context, song.id) ?: return
+        if (fraction >= 1.0) {
+            promoteStreamedSong(song, removeStreamCopy = false)
+        } else if (fraction > 0.0 && !activeJobs.containsKey(song.id)) {
+            _downloadingIds.value = _downloadingIds.value + song.id
+            _downloadProgress.value = _downloadProgress.value + (song.id to fraction.coerceAtLeast(0.05))
+        }
     }
 
     /**
-     * Starts a download on behalf of playback. Unlike [startDownload] (explicit user action) this one
-     * is cancellable via [cancelPlaybackDownloadIfUnfinished] and honours the Wi-Fi-only setting.
+     * Call when playback leaves [song] (another track starts, the queue ends). A complete track is promoted;
+     * one that is at least half streamed is finished in the background if the network allows; anything less
+     * is left as a partial entry in the (LRU-bounded) stream cache, which also speeds up a quick replay.
      */
-    fun startPlaybackDownload(song: Song) {
-        if (!isEnabled || isAutoCacheBlockedByNetwork()) return
-        if (isSongCached(song.id) || activeJobs.containsKey(song.id)) return
-        playbackTriggeredIds.add(song.id)
-        startDownload(song)
+    fun onPlaybackLeft(song: Song) {
+        if (!isEnabled) {
+            clearStreamUi(song.id)
+            return
+        }
+        if (isSongCached(song.id)) {
+            clearStreamUi(song.id)
+            scope.launch { StreamCache.remove(context, song.id) }
+            return
+        }
+        val fraction = StreamCache.cachedFraction(context, song.id)
+        when {
+            fraction == null -> clearStreamUi(song.id)
+            fraction >= 1.0 -> promoteStreamedSong(song, removeStreamCopy = true)
+            fraction >= BACKGROUND_FINISH_FRACTION && !isAutoCacheBlockedByNetwork() -> finishStreamedSongInBackground(song)
+            else -> clearStreamUi(song.id)
+        }
     }
 
-    /**
-     * Called when playback leaves [id]. Cancels the download only if playback started it and it is
-     * still less than [keepAboveProgress] complete; manual downloads and nearly-done ones are kept.
-     */
-    fun cancelPlaybackDownloadIfUnfinished(id: String, keepAboveProgress: Double = 0.5) {
-        if (!playbackTriggeredIds.contains(id)) return
-        val progress = _downloadProgress.value[id] ?: 0.0
-        if (progress < keepAboveProgress) cancelDownload(id)
+    /** The player is about to read [id] again; a background writer must not compete with it. */
+    fun cancelStreamWriter(id: String) {
+        activeWriters.remove(id)?.cancel()
+    }
+
+    private fun clearStreamUi(id: String) {
+        if (activeJobs.containsKey(id) || promotingIds.contains(id)) return
+        _downloadingIds.value = _downloadingIds.value - id
+        _downloadProgress.value = _downloadProgress.value - id
+    }
+
+    private fun promoteStreamedSong(song: Song, removeStreamCopy: Boolean) {
+        if (!promotingIds.add(song.id)) return
+        scope.launch {
+            try {
+                _downloadingIds.value = _downloadingIds.value + song.id
+                _downloadProgress.value = _downloadProgress.value + (song.id to 1.0)
+                val ok = copyStreamCacheToFile(song)
+                // The player may still be reading the stream copy of the current track; it is dropped
+                // by onPlaybackLeft() instead.
+                if (ok && removeStreamCopy) StreamCache.remove(context, song.id)
+            } finally {
+                promotingIds.remove(song.id)
+                _downloadingIds.value = _downloadingIds.value - song.id
+                _downloadProgress.value = _downloadProgress.value - song.id
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun finishStreamedSongInBackground(song: Song) {
+        if (activeJobs.containsKey(song.id)) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            downloadSemaphore.withPermit {
+                try {
+                    val streamUrl = navidromeClient.getStreamUrl(song.id) ?: return@withPermit
+                    val writer = CacheWriter(
+                        StreamCache.writerDataSource(context),
+                        StreamCache.dataSpec(streamUrl, song.id),
+                        null
+                    ) { requestLength, bytesCached, _ ->
+                        if (requestLength > 0) {
+                            val progress = (bytesCached.toDouble() / requestLength).coerceIn(0.05, 1.0)
+                            _downloadProgress.value = _downloadProgress.value + (song.id to progress)
+                        }
+                    }
+                    activeWriters[song.id] = writer
+                    _downloadingIds.value = _downloadingIds.value + song.id
+                    _downloadProgress.value = _downloadProgress.value + (song.id to 0.5)
+                    writer.cache() // blocking; throws if cancelled or the network fails
+                    if (copyStreamCacheToFile(song)) StreamCache.remove(context, song.id)
+                } catch (_: Exception) {
+                    // Keep whatever was fetched; it is reused if the track is played again.
+                } finally {
+                    activeWriters.remove(song.id)
+                    activeJobs.remove(song.id)
+                    _downloadingIds.value = _downloadingIds.value - song.id
+                    _downloadProgress.value = _downloadProgress.value - song.id
+                }
+            }
+        }
+        activeJobs[song.id] = job
+        job.start()
+    }
+
+    /** Concatenates the cached blocks of a fully streamed track into one file and registers it. */
+    @OptIn(UnstableApi::class)
+    private suspend fun copyStreamCacheToFile(song: Song): Boolean = withContext(Dispatchers.IO) {
+        if (isSongCached(song.id)) return@withContext false
+        val length = StreamCache.contentLength(context, song.id) ?: return@withContext false
+        val streamCache = StreamCache.get(context)
+        if (!streamCache.isCached(song.id, 0, length)) return@withContext false
+
+        val tempFile = File(cacheDir, "${song.id}.tmp")
+        var written = 0L
+        try {
+            FileOutputStream(tempFile).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                for (span in streamCache.getCachedSpans(song.id).sortedBy { it.position }) {
+                    val file = span.file ?: continue
+                    if (!span.isCached) continue
+                    if (span.position + span.length <= written) continue
+                    if (span.position > written) break // gap: not actually complete
+                    FileInputStream(file).use { input ->
+                        var toSkip = written - span.position
+                        while (toSkip > 0) {
+                            val skipped = input.skip(toSkip)
+                            if (skipped <= 0) break
+                            toSkip -= skipped
+                        }
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            written += read
+                        }
+                    }
+                }
+            }
+        } catch (_: IOException) {
+            tempFile.delete()
+            return@withContext false
+        }
+
+        if (written != length) {
+            tempFile.delete()
+            return@withContext false
+        }
+        commitCachedFile(song, tempFile)
+        true
+    }
+
+    // endregion
+
+    /** Moves a finished download into the audio cache and registers it in the index. */
+    private suspend fun commitCachedFile(song: Song, tempFile: File) {
+        val ext = song.contentType?.substringAfterLast('/', "mp3") ?: "mp3"
+        val targetFile = File(cacheDir, "${song.id}.$ext")
+        if (targetFile.exists()) targetFile.delete()
+        tempFile.renameTo(targetFile)
+
+        val info = CachedTrackInfo(
+            id = song.id,
+            title = song.title,
+            artist = song.artist,
+            fileName = targetFile.name,
+            fileSize = targetFile.length(),
+            lastAccessed = System.currentTimeMillis()
+        )
+        cachedTracks[song.id] = info
+        _cachedSongIds.value = cachedTracks.keys.toSet()
+        _currentCacheSizeBytes.value += info.fileSize
+        saveIndex()
+        evictOldestIfNeeded()
     }
 
     fun startDownload(song: Song) {
@@ -166,9 +352,7 @@ class SongCacheManager(
                         ?: return@withPermit
 
                     val request = Request.Builder().url(downloadUrl).build()
-                    val ext = song.contentType?.substringAfterLast('/', "mp3") ?: "mp3"
                     val tempFile = File(cacheDir, "${song.id}.tmp")
-                    val targetFile = File(cacheDir, "${song.id}.$ext")
 
                     httpClient.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) throw IllegalStateException("Download failed")
@@ -193,29 +377,13 @@ class SongCacheManager(
                     }
 
                     if (tempFile.exists()) {
-                        if (targetFile.exists()) targetFile.delete()
-                        tempFile.renameTo(targetFile)
-
-                        val info = CachedTrackInfo(
-                            id = song.id,
-                            title = song.title,
-                            artist = song.artist,
-                            fileName = targetFile.name,
-                            fileSize = targetFile.length(),
-                            lastAccessed = System.currentTimeMillis()
-                        )
-                        cachedTracks[song.id] = info
-                        _cachedSongIds.value = cachedTracks.keys.toSet()
-                        _currentCacheSizeBytes.value += info.fileSize
-                        saveIndex()
-                        evictOldestIfNeeded()
+                        commitCachedFile(song, tempFile)
                     }
                 } catch (_: Exception) {
                     val temp = File(cacheDir, "${song.id}.tmp")
                     if (temp.exists()) temp.delete()
                 } finally {
                     activeJobs.remove(song.id)
-                    playbackTriggeredIds.remove(song.id)
                     _downloadingIds.value = _downloadingIds.value - song.id
                     _downloadProgress.value = _downloadProgress.value - song.id
                 }
@@ -225,7 +393,7 @@ class SongCacheManager(
     }
 
     fun cancelDownload(id: String) {
-        playbackTriggeredIds.remove(id)
+        activeWriters.remove(id)?.cancel()
         activeJobs.remove(id)?.cancel()
         _downloadingIds.value = _downloadingIds.value - id
         _downloadProgress.value = _downloadProgress.value - id
@@ -242,6 +410,8 @@ class SongCacheManager(
 
     fun clearAll() {
         scope.launch {
+            activeWriters.values.forEach { it.cancel() }
+            activeWriters.clear()
             activeJobs.values.forEach { it.cancel() }
             activeJobs.clear()
             _downloadingIds.value = emptySet()
@@ -252,6 +422,7 @@ class SongCacheManager(
             _cachedSongIds.value = emptySet()
             _currentCacheSizeBytes.value = 0L
             indexFile.delete()
+            StreamCache.clear(context)
         }
     }
 
@@ -275,5 +446,10 @@ class SongCacheManager(
         _cachedSongIds.value = cachedTracks.keys.toSet()
         _currentCacheSizeBytes.value = currentBytes
         saveIndex()
+    }
+
+    private companion object {
+        const val METERED_CACHE_MS = 2_000L
+        const val BACKGROUND_FINISH_FRACTION = 0.5
     }
 }

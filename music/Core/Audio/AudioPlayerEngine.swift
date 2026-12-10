@@ -36,8 +36,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     
     private let playQueue = PlayQueueManager.shared
     private var scrobbledCurrentSong = false
-    /// Remote songs are cached only after min(15 s, 25 % of the track) of playback, not on tap.
+    /// Only used when a track is played directly (no shared stream: metered network, fallback, ...):
+    /// it is then cached only after min(15 s, 25 % of the track) of playback, not on tap.
     private var playbackCacheTriggered = false
+    /// While set, the current remote track is played through (and cached from) one shared download.
+    private var activeStreamSession: SharedStreamSession?
     private let playbackCacheDelay: TimeInterval = 15.0
     private var isSeeking = false
     private var seekGeneration = 0
@@ -136,6 +139,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         itemStatusObservation = nil
         timeControlObservation?.invalidate()
         timeControlObservation = nil
+        releaseStreamSession()
         resetPlaybackPreparationState()
         self.errorMessage = nil
         
@@ -234,6 +238,23 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         } else {
             let mayBeFLAC = AudioTranscoder.isLikelyFLAC(song) || song.format == nil
             self.isPlayingRawRemoteFLAC = mayBeFLAC
+
+            // Preferred path: one download feeds both the player and the cache. FLAC tracks take this
+            // path too; once the download is complete the cache converts it to ALAC exactly as before
+            // and `trackCachedSubject` promotes the player to the local file after a seek.
+            if let session = SongCacheManager.shared.makeSharedStreamSession(for: song) {
+                self.activeStreamSession = session
+                attachAndStartPlayerItem(
+                    url: session.assetUrl,
+                    song: song,
+                    isLocalOrCached: false,
+                    initialSeekTime: nil,
+                    shouldPlay: true,
+                    streamSession: session
+                )
+                return
+            }
+
             attachAndStartPlayerItem(
                 url: url,
                 song: song,
@@ -243,14 +264,21 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             )
 
             if SongCacheManager.shared.isEnabled {
-                // Deferred: see maybeStartPlaybackCache(at:), driven by the time observer.
+                // Direct playback (e.g. metered network): caching is deferred, see maybeStartPlaybackCache(at:).
             } else if mayBeFLAC, let remoteId = song.remoteId {
                 startEphemeralFLACConversion(for: song, remoteId: remoteId, fallbackStreamUrl: url)
             }
         }
     }
 
-    private func makePlayerItem(for url: URL) -> AVPlayerItem {
+    private func makePlayerItem(for url: URL, streamSession: SharedStreamSession? = nil) -> AVPlayerItem {
+        if let streamSession {
+            // Custom-scheme asset: AVFoundation asks the session for the bytes (see SharedStreamSession).
+            let asset = AVURLAsset(url: url)
+            asset.resourceLoader.setDelegate(streamSession, queue: streamSession.queue)
+            return AVPlayerItem(asset: asset)
+        }
+
         // Only force precise pre-indexing on local files; on remote HTTP streams it forces
         // AVURLAsset to scan/download the entire track before becoming readyToPlay, causing timeouts.
         if url.isFileURL {
@@ -289,11 +317,12 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         song: Song,
         isLocalOrCached: Bool,
         initialSeekTime: TimeInterval?,
-        shouldPlay: Bool
+        shouldPlay: Bool,
+        streamSession: SharedStreamSession? = nil
     ) {
         flushCurrentPlayerItem()
 
-        let playerItem = makePlayerItem(for: url)
+        let playerItem = makePlayerItem(for: url, streamSession: streamSession)
         let expectedPlaybackGen = self.playbackGeneration
 
         NotificationCenter.default.addObserver(
@@ -416,6 +445,12 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                     if isLocalOrCached {
                         SongCacheManager.shared.removeSong(id: song.id)
                     }
+                    // The shared stream is an optimisation: if it breaks, retry once with plain direct
+                    // playback (and the classic deferred caching) before reporting an error.
+                    if let streamSession, self.activeStreamSession === streamSession {
+                        self.fallbackToDirectStream(song: song)
+                        return
+                    }
                     let err = item.error?.localizedDescription ?? "Failed to load audio stream"
                     self.handleLoadingFailure(message: err, song: song)
                 case .unknown:
@@ -456,6 +491,44 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 self.handleLoadingTimeout(song: song)
             }
         }
+    }
+
+    private func releaseStreamSession(cancelDownload: Bool = false) {
+        guard let session = activeStreamSession else { return }
+        activeStreamSession = nil
+        if cancelDownload {
+            session.cancel()
+        } else {
+            session.endPlaybackUse()
+        }
+    }
+
+    private func fallbackToDirectStream(song: Song) {
+        guard let remoteId = song.remoteId,
+              let url = NavidromeClient.shared.getStreamUrl(songId: remoteId) else {
+            releaseStreamSession(cancelDownload: true)
+            handleLoadingFailure(message: "Failed to load audio stream", song: song)
+            return
+        }
+
+        let resumeAt = self.currentTime
+        releaseStreamSession(cancelDownload: true)
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        cancelLoadingTimeout()
+
+        // Direct playback again: let the classic deferred cache take over.
+        self.playbackCacheTriggered = false
+        self.shouldPlayAfterPreparation = true
+        attachAndStartPlayerItem(
+            url: url,
+            song: song,
+            isLocalOrCached: false,
+            initialSeekTime: resumeAt > 1 ? resumeAt : nil,
+            shouldPlay: true
+        )
     }
 
     private func startEphemeralFLACConversion(for song: Song, remoteId: String, fallbackStreamUrl: URL) {
@@ -528,6 +601,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     private func promoteCurrentTrackToLocalFile(_ localUrl: URL, targetTime: TimeInterval, shouldResume: Bool) {
         guard let song = self.currentSong else { return }
 
+        releaseStreamSession()
         cancelLoadingTimeout()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
@@ -580,6 +654,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     }
     
     private func handleLoadingTimeout(song: Song) {
+        // A stalled shared stream gets one chance to start via plain direct playback before we give up.
+        if activeStreamSession != nil {
+            fallbackToDirectStream(song: song)
+            return
+        }
         cancelLoadingTimeout()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
@@ -592,6 +671,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         flushCurrentPlayerItem()
         player.pause()
         
+        releaseStreamSession(cancelDownload: true)
         SongCacheManager.shared.cancelCaching(songId: song.id)
         
         let msg = "Network timeout: track failed to load. Please check your network connection."
@@ -612,6 +692,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         flushCurrentPlayerItem()
         player.pause()
         
+        releaseStreamSession(cancelDownload: true)
         SongCacheManager.shared.cancelCaching(songId: song.id)
         
         let msg = "Network error: \(message)"
@@ -849,6 +930,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     /// - Parameter force: skips the time threshold; used when the user seeks, which signals real listening.
     private func maybeStartPlaybackCache(at seconds: TimeInterval, force: Bool = false) {
         guard !playbackCacheTriggered, let song = currentSong else { return }
+        // The shared stream is already caching this track; no separate delayed download is needed.
+        guard activeStreamSession == nil else { return }
         let cache = SongCacheManager.shared
         guard cache.isEnabled else { return }
         if cache.isSongCached(id: song.id) {
@@ -911,6 +994,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         timeControlObservation?.invalidate()
         timeControlObservation = nil
         resetPlaybackPreparationState()
+        releaseStreamSession()
         if let song = self.currentSong {
             SongCacheManager.shared.cancelPlaybackCacheIfUnfinished(songId: song.id)
         }

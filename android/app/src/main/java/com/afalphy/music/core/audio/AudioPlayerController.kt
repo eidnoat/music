@@ -31,8 +31,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Listening time after which a streamed track is cached (or 25 % of the track, whichever is shorter). */
-private const val PLAYBACK_CACHE_DELAY_MS = 15_000L
+/** How often the stream cache is inspected for a completed track while it plays. */
+private const val STREAM_CACHE_POLL_MS = 2_000L
 
 class AudioPlayerController(
     private val context: Context,
@@ -72,7 +72,7 @@ class AudioPlayerController(
 
     private var tickerJob: Job? = null
     private var scrobbledCurrentSong = false
-    private var playbackCacheTriggered = false
+    private var lastStreamCachePollMs = 0L
 
     init {
         initializeController()
@@ -100,11 +100,11 @@ class AudioPlayerController(
     }
 
     private fun loadAndPlay(song: Song) {
-        // Leaving the previous track: drop its auto-started download unless it is nearly done.
-        _currentSong.value?.takeIf { it.id != song.id }?.let {
-            cacheManager.cancelPlaybackDownloadIfUnfinished(it.id)
-        }
-        playbackCacheTriggered = false
+        // Leaving the previous track: promote / finish / discard whatever of it was streamed into the cache.
+        _currentSong.value?.takeIf { it.id != song.id }?.let { cacheManager.onPlaybackLeft(it) }
+        // A background writer finishing this track must not compete with the player for the same bytes.
+        cacheManager.cancelStreamWriter(song.id)
+        lastStreamCachePollMs = 0L
         _currentSong.value = song
         _playbackStatus.value = PlaybackStatus.LOADING
         _currentPositionMs.value = 0L
@@ -142,7 +142,7 @@ class AudioPlayerController(
                 _errorMessage.value = "Could not resolve stream URL"
                 return
             }
-            // Caching is deferred until the user has actually listened for a while (see maybeStartPlaybackCache).
+            // Playback reads through the stream cache (see PlaybackService), so streaming this URL also caches it.
             Uri.parse(streamUrl)
         }
 
@@ -215,8 +215,6 @@ class AudioPlayerController(
         _currentPositionMs.value = positionMs
         mediaController?.seekTo(positionMs)
         updateLyricIndex(positionMs)
-        // A manual seek into the track means the user is really listening: start caching now.
-        if (positionMs > 1000L) maybeStartPlaybackCache(positionMs, _durationMs.value, force = true)
     }
 
     fun setVolume(vol: Float) {
@@ -265,7 +263,7 @@ class AudioPlayerController(
                     updateLyricIndex(pos)
                     val effectiveDur = if (dur > 0) dur else (_durationMs.value)
                     checkScrobble(pos, effectiveDur)
-                    maybeStartPlaybackCache(pos, effectiveDur)
+                    pollStreamedSong()
                 }
                 delay(250)
             }
@@ -294,24 +292,13 @@ class AudioPlayerController(
         _activeLyricIndex.value = found
     }
 
-    /**
-     * Starts caching the current (streamed) track once the user has listened for
-     * min(15 s, 25 % of the track), or has seeked past that point.
-     */
-    private fun maybeStartPlaybackCache(posMs: Long, durMs: Long, force: Boolean = false) {
-        if (playbackCacheTriggered) return
+    /** Promotes the current track into the audio cache once the player has pulled every byte of it. */
+    private fun pollStreamedSong(force: Boolean = false) {
         val song = _currentSong.value ?: return
-        if (!cacheManager.isEnabled) return
-        if (cacheManager.isSongCached(song.id)) {
-            playbackCacheTriggered = true
-            return
-        }
-        val thresholdMs = if (durMs > 0) minOf(PLAYBACK_CACHE_DELAY_MS, durMs / 4) else PLAYBACK_CACHE_DELAY_MS
-        if (!force && posMs < thresholdMs) return
-        // Metered network: keep checking, so caching starts if the device joins Wi-Fi mid-track.
-        if (cacheManager.isAutoCacheBlockedByNetwork()) return
-        playbackCacheTriggered = true
-        cacheManager.startPlaybackDownload(song)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastStreamCachePollMs < STREAM_CACHE_POLL_MS) return
+        lastStreamCachePollMs = now
+        cacheManager.checkStreamedSong(song)
     }
 
     private fun checkScrobble(posMs: Long, durMs: Long) {
@@ -348,6 +335,7 @@ class AudioPlayerController(
                         loadAndPlay(next)
                     } else {
                         _playbackStatus.value = PlaybackStatus.STOPPED
+                        _currentSong.value?.let { cacheManager.onPlaybackLeft(it) }
                     }
                 }
                 Player.STATE_IDLE -> {
@@ -362,6 +350,11 @@ class AudioPlayerController(
             } else if (_playbackStatus.value == PlaybackStatus.PLAYING) {
                 _playbackStatus.value = PlaybackStatus.PAUSED
             }
+        }
+
+        override fun onIsLoadingChanged(isLoading: Boolean) {
+            // Loading stopped: either the whole track is buffered (cache complete) or it stalled.
+            if (!isLoading) pollStreamedSong(force = true)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

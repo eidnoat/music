@@ -285,7 +285,7 @@ fun SettingsView(
         )
 
         Text(
-            text = "Caches songs you actually listen to (after 15 seconds or 25% of the track) to local disk for faster playback and offline listening.",
+            text = "Songs you play are saved to local disk while they stream (playback and caching share one download) for faster replay and offline listening.",
             style = MaterialTheme.typography.bodySmall.copy(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
@@ -329,7 +329,7 @@ fun SettingsView(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Skip automatic caching on cellular or metered networks. Manual downloads are not affected.",
+                        text = "Don't pull whole tracks ahead for caching on cellular or metered networks. Manual downloads are not affected.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp

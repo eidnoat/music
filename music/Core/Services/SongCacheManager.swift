@@ -35,6 +35,8 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     
     private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
     private var activeUpgradeTasks: [String: Task<URL, Never>] = [:]
+    /// Downloads that currently double as the playback stream (see `SharedStreamSession`). Guarded by `lock`.
+    private var activeStreamSessions: [String: SharedStreamSession] = [:]
     /// Songs whose download was started automatically by playback (not by an explicit "Cache Track").
     private var playbackTriggeredIds: Set<String> = []
     /// Updated by `pathMonitor`; true on cellular, personal hotspot or Low Data Mode. Guarded by `lock`.
@@ -376,11 +378,13 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     public func cancelCaching(songId: String) {
         lock.lock()
         let task = activeDownloadTasks.removeValue(forKey: songId)
+        let streamSession = activeStreamSessions.removeValue(forKey: songId)
         downloadingSongIds.remove(songId)
         playbackTriggeredIds.remove(songId)
         lock.unlock()
         
         task?.cancel()
+        streamSession?.cancel()
         
         DispatchQueue.main.async { [weak self] in
             self?.downloadingIds.remove(songId)
@@ -436,6 +440,118 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     
     // MARK: - Cache & Download
     
+    // MARK: - Shared playback stream
+
+    /// Starts a download that also feeds the player, so playing and caching use one network stream.
+    ///
+    /// Returns `nil` when playback should simply stream the URL directly (caching disabled, metered
+    /// network with Wi-Fi-only, song already cached or being downloaded another way, or no URL); the
+    /// caller then falls back to the classic "stream + deferred background download" behaviour.
+    /// Must be balanced with `SharedStreamSession.endPlaybackUse()` / `cancel()`.
+    internal func makeSharedStreamSession(for song: Song) -> SharedStreamSession? {
+        guard isEnabled, !isAutoCacheBlockedByNetwork else { return nil }
+        guard let remoteId = song.remoteId, !remoteId.isEmpty,
+              let url = NavidromeClient.shared.getStreamUrl(songId: remoteId) else { return nil }
+
+        lock.lock()
+        if let existing = activeStreamSessions[song.id] {
+            lock.unlock()
+            if existing.reserveForPlayer() {
+                return existing
+            }
+            // It already ended (e.g. discarded when the player left); replace the stale entry.
+            lock.lock()
+            if activeStreamSessions[song.id] === existing {
+                activeStreamSessions.removeValue(forKey: song.id)
+                downloadingSongIds.remove(song.id)
+            }
+        }
+        guard cachedTracks[song.id] == nil, !downloadingSongIds.contains(song.id) else {
+            lock.unlock()
+            return nil
+        }
+        downloadingSongIds.insert(song.id)
+        let session = SharedStreamSession(song: song, sourceUrl: url, manager: self)
+        activeStreamSessions[song.id] = session
+        lock.unlock()
+
+        let songId = song.id
+        DispatchQueue.main.async { [weak self] in
+            self?.downloadingIds.insert(songId)
+            self?.downloadProgress[songId] = 0.05
+        }
+        session.start()
+        return session
+    }
+
+    internal func streamSessionDidProgress(songId: String, progress: Double) {
+        DispatchQueue.main.async { [weak self] in
+            self?.downloadProgress[songId] = progress
+        }
+    }
+
+    /// The shared download finished. The file is run through the regular finalization (FLAC -> ALAC,
+    /// index, UI, cover, lyrics) exactly like a classic cache download, while the session keeps its own
+    /// link to the bytes so the player is not disturbed.
+    internal func streamSessionDidComplete(_ session: SharedStreamSession, handoffUrl: URL, mimeType: String?) {
+        let song = session.song
+        let songId = song.id
+
+        lock.lock()
+        if activeStreamSessions[songId] === session {
+            activeStreamSessions.removeValue(forKey: songId)
+        }
+        lock.unlock()
+
+        let task: Task<Void, Never> = Task(priority: .utility) { [weak self] in
+            guard let self else {
+                try? FileManager.default.removeItem(at: handoffUrl)
+                return
+            }
+            defer {
+                self.endDownloading(songId: songId)
+                DispatchQueue.main.async { [weak self] in
+                    self?.downloadingIds.remove(songId)
+                    self?.downloadProgress.removeValue(forKey: songId)
+                }
+            }
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: handoffUrl)
+                return
+            }
+            do {
+                try await self.finalizeDownloadedFile(song: song, tempUrl: handoffUrl, mimeType: mimeType)
+            } catch {
+                try? FileManager.default.removeItem(at: handoffUrl)
+                print("[SongCacheManager] Failed to cache streamed song: \(song.title), error: \(error)")
+            }
+        }
+
+        lock.lock()
+        activeDownloadTasks[songId] = task
+        lock.unlock()
+    }
+
+    /// The shared download ended without a usable file (failure, abort or discarded after the player left).
+    internal func streamSessionDidTerminate(_ session: SharedStreamSession) {
+        let songId = session.song.id
+        lock.lock()
+        // If someone else already cleaned this song up (`cancelCaching`, `removeSong`, ...) do nothing.
+        guard activeStreamSessions[songId] === session else {
+            lock.unlock()
+            return
+        }
+        activeStreamSessions.removeValue(forKey: songId)
+        downloadingSongIds.remove(songId)
+        playbackTriggeredIds.remove(songId)
+        lock.unlock()
+
+        DispatchQueue.main.async { [weak self] in
+            self?.downloadingIds.remove(songId)
+            self?.downloadProgress.removeValue(forKey: songId)
+        }
+    }
+
     public func cacheSong(_ song: Song) async {
         let (canCache, streamUrl) = beginCaching(song: song)
         guard canCache, let streamUrl = streamUrl else { return }
@@ -487,94 +603,108 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
                 return
             }
             
-            var ext = AudioTranscoder.normalizedExtension(
-                suffix: song.format,
-                contentType: (response as? HTTPURLResponse)?.mimeType
-            )
-            var sourceUrl = tempUrl
-
-            if AudioTranscoder.isFLACFile(at: tempUrl) {
-                let alacTempUrl = tempUrl.deletingLastPathComponent()
-                    .appendingPathComponent(".\(UUID().uuidString)_cached_alac.m4a")
-                do {
-                    try AudioTranscoder.convertFLACToALAC(inputURL: tempUrl, outputURL: alacTempUrl)
-                    if Task.isCancelled {
-                        try? FileManager.default.removeItem(at: tempUrl)
-                        try? FileManager.default.removeItem(at: alacTempUrl)
-                        return
-                    }
-                    try? FileManager.default.removeItem(at: tempUrl)
-                    sourceUrl = alacTempUrl
-                    ext = "m4a"
-                } catch {
-                    try? FileManager.default.removeItem(at: alacTempUrl)
-                    if Task.isCancelled {
-                        try? FileManager.default.removeItem(at: tempUrl)
-                        return
-                    }
-                    ext = "flac"
-                }
-            }
-
-            guard !Task.isCancelled else {
-                try? FileManager.default.removeItem(at: sourceUrl)
-                return
-            }
-
-            let fileName = "\(safeId).\(ext)"
-            let destUrl = cacheDirectory.appendingPathComponent(fileName)
-            
-            try? FileManager.default.removeItem(at: destUrl)
-            try FileManager.default.moveItem(at: sourceUrl, to: destUrl)
-            
-            let attrs = try? FileManager.default.attributesOfItem(atPath: destUrl.path)
-            let fileSize = (attrs?[.size] as? Int64) ?? 0
-            
-            let (updatedSize, updatedCount, snapshot) = commitCachedTrack(
+            try await finalizeDownloadedFile(
                 song: song,
-                fileName: fileName,
-                fileSize: fileSize
+                tempUrl: tempUrl,
+                mimeType: (response as? HTTPURLResponse)?.mimeType
             )
-            
-            scheduleSaveIndex(snapshot)
-            
-            // Immediately publish cached state to UI so the cached icon appears without waiting for cover/lyrics!
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.currentCacheSizeBytes = updatedSize
-                self.cachedTrackCount = updatedCount
-                self.cachedIds.insert(songId)
-                self.downloadingIds.remove(songId)
-                self.trackCachedSubject.send((songId: songId, fileUrl: destUrl))
-            }
-            
-            evictOldestIfNeeded()
-            
-            // Also cache cover artwork in background
-            if let coverUrl = song.coverUrl ?? NavidromeClient.shared.getCoverArtUrl(id: song.coverId ?? song.remoteId) {
-                if let (coverData, _) = try? await downloadSession.data(from: coverUrl), !coverData.isEmpty {
-                    let coverDest = cacheDirectory.appendingPathComponent("\(safeId)_cover.jpg")
-                    try? coverData.write(to: coverDest, options: .atomic)
-                    self.addCachedCoverSafeId(safeId)
-                }
-            }
-            
-            // Also cache lyrics in background
-            if let embedded = song.lyrics, !embedded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let lyricsDest = cacheDirectory.appendingPathComponent("\(safeId).lrc")
-                try? embedded.write(to: lyricsDest, atomically: true, encoding: .utf8)
-            } else if let remoteId = song.remoteId {
-                if let lrc = try? await NavidromeClient.shared.getLyrics(songId: remoteId),
-                   !lrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let lyricsDest = cacheDirectory.appendingPathComponent("\(safeId).lrc")
-                    try? lrc.write(to: lyricsDest, atomically: true, encoding: .utf8)
-                }
-            }
         } catch {
             print("[SongCacheManager] Failed to cache song: \(song.title), error: \(error)")
         }
     }
     
+    /// Post-processes a fully downloaded track (FLAC -> ALAC conversion, final naming, index commit,
+    /// UI publication, cover + lyrics). Shared by the standalone downloader and the shared playback stream.
+    /// Consumes `tempUrl` (moves or deletes it).
+    func finalizeDownloadedFile(song: Song, tempUrl: URL, mimeType: String?) async throws {
+        let songId = song.id
+        let safeId = safeIdentifier(for: songId)
+
+        var ext = AudioTranscoder.normalizedExtension(
+            suffix: song.format,
+            contentType: mimeType
+        )
+        var sourceUrl = tempUrl
+
+        if AudioTranscoder.isFLACFile(at: tempUrl) {
+            let alacTempUrl = tempUrl.deletingLastPathComponent()
+                .appendingPathComponent(".\(UUID().uuidString)_cached_alac.m4a")
+            do {
+                try AudioTranscoder.convertFLACToALAC(inputURL: tempUrl, outputURL: alacTempUrl)
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: tempUrl)
+                    try? FileManager.default.removeItem(at: alacTempUrl)
+                    return
+                }
+                try? FileManager.default.removeItem(at: tempUrl)
+                sourceUrl = alacTempUrl
+                ext = "m4a"
+            } catch {
+                try? FileManager.default.removeItem(at: alacTempUrl)
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: tempUrl)
+                    return
+                }
+                ext = "flac"
+            }
+        }
+
+        guard !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: sourceUrl)
+            return
+        }
+
+        let fileName = "\(safeId).\(ext)"
+        let destUrl = cacheDirectory.appendingPathComponent(fileName)
+        
+        try? FileManager.default.removeItem(at: destUrl)
+        try FileManager.default.moveItem(at: sourceUrl, to: destUrl)
+        
+        let attrs = try? FileManager.default.attributesOfItem(atPath: destUrl.path)
+        let fileSize = (attrs?[.size] as? Int64) ?? 0
+        
+        let (updatedSize, updatedCount, snapshot) = commitCachedTrack(
+            song: song,
+            fileName: fileName,
+            fileSize: fileSize
+        )
+        
+        scheduleSaveIndex(snapshot)
+        
+        // Immediately publish cached state to UI so the cached icon appears without waiting for cover/lyrics!
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.currentCacheSizeBytes = updatedSize
+            self.cachedTrackCount = updatedCount
+            self.cachedIds.insert(songId)
+            self.downloadingIds.remove(songId)
+            self.trackCachedSubject.send((songId: songId, fileUrl: destUrl))
+        }
+        
+        evictOldestIfNeeded()
+        
+        // Also cache cover artwork in background
+        if let coverUrl = song.coverUrl ?? NavidromeClient.shared.getCoverArtUrl(id: song.coverId ?? song.remoteId) {
+            if let (coverData, _) = try? await downloadSession.data(from: coverUrl), !coverData.isEmpty {
+                let coverDest = cacheDirectory.appendingPathComponent("\(safeId)_cover.jpg")
+                try? coverData.write(to: coverDest, options: .atomic)
+                self.addCachedCoverSafeId(safeId)
+            }
+        }
+        
+        // Also cache lyrics in background
+        if let embedded = song.lyrics, !embedded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let lyricsDest = cacheDirectory.appendingPathComponent("\(safeId).lrc")
+            try? embedded.write(to: lyricsDest, atomically: true, encoding: .utf8)
+        } else if let remoteId = song.remoteId {
+            if let lrc = try? await NavidromeClient.shared.getLyrics(songId: remoteId),
+               !lrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let lyricsDest = cacheDirectory.appendingPathComponent("\(safeId).lrc")
+                try? lrc.write(to: lyricsDest, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
     /// Losslessly upgrades a legacy cached `.flac` file on disk to an `.m4a` ALAC container
     /// so `AVPlayer` seeks deterministically, coalescing concurrent upgrade calls per `songId`.
     public func upgradeCachedFLACToALAC(songId: String, flacUrl: URL) async -> URL {
@@ -749,6 +879,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         let downloadTask = activeDownloadTasks.removeValue(forKey: id)
         let upgradeTask = activeUpgradeTasks.removeValue(forKey: id)
+        let streamSession = activeStreamSessions.removeValue(forKey: id)
         downloadingSongIds.remove(id)
         cachedCoverSafeIds.remove(safeId)
         let track = cachedTracks.removeValue(forKey: id)
@@ -759,6 +890,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
 
         downloadTask?.cancel()
         upgradeTask?.cancel()
+        streamSession?.cancel()
         
         if track != nil {
             scheduleSaveIndex(snapshot)
@@ -795,6 +927,8 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         let tasks = Array(activeDownloadTasks.values)
         let upgradeTasks = Array(activeUpgradeTasks.values)
+        let streamSessions = Array(activeStreamSessions.values)
+        activeStreamSessions.removeAll()
         activeDownloadTasks.removeAll()
         activeUpgradeTasks.removeAll()
         cachedTracks.removeAll()
@@ -807,6 +941,9 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         }
         for task in upgradeTasks {
             task.cancel()
+        }
+        for session in streamSessions {
+            session.cancel()
         }
         
         scheduleSaveIndex([])
