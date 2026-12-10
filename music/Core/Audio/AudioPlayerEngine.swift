@@ -40,6 +40,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     private var seekGeneration = 0
     private var playbackGeneration = 0
     private var flacPrepareTask: Task<Void, Never>?
+    /// Delayed auto-cache task for the current remote song. Only committed once the user
+    /// has actually listened for `autoCacheDelay`, so skips don't spawn wasted downloads.
+    private var autoCacheTask: Task<Void, Never>?
+    /// How long a remote song must play before its background cache download is enqueued.
+    private static let autoCacheDelay: Duration = .seconds(15)
     private var ephemeralLocalUrl: URL?
     private var isPlayingRawRemoteFLAC = false
     private var didSeekOnRemoteFLAC = false
@@ -147,6 +152,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         self.seekGeneration += 1
         self.isSeeking = false
         self.shouldPlayAfterPreparation = true
+        // The outgoing song no longer deserves a background cache attempt. Explicitly
+        // user-requested downloads (`downloadSong`) are unaffected — this only drops auto jobs.
+        if let outgoing = self.currentSong, outgoing.id != song.id {
+            SongCacheManager.shared.cancelAutoCaching(songId: outgoing.id)
+        }
         self.currentSong = song
         self.currentTime = 0
         self.duration = song.duration
@@ -234,10 +244,30 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
             )
 
             if SongCacheManager.shared.isEnabled {
-                SongCacheManager.shared.startAutoCache(for: song)
+                scheduleAutoCache(for: song)
             } else if mayBeFLAC, let remoteId = song.remoteId {
                 startEphemeralFLACConversion(for: song, remoteId: remoteId, fallbackStreamUrl: url)
             }
+        }
+    }
+
+    /// Enqueues a background cache download only after the song has been listened to for a
+    /// while. Rapid skips therefore never start downloads, and a skip that happens mid-delay
+    /// cancels the pending job outright (see `resetPlaybackPreparationState`).
+    private func scheduleAutoCache(for song: Song) {
+        autoCacheTask?.cancel()
+        let expectedGen = playbackGeneration
+        autoCacheTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.autoCacheDelay)
+            guard let self, !Task.isCancelled else { return }
+            // Bail out if playback moved on, or paused before the track earned a cache slot.
+            guard self.playbackGeneration == expectedGen,
+                  self.currentSong?.id == song.id,
+                  self.status == .playing else {
+                return
+            }
+            self.autoCacheTask = nil
+            SongCacheManager.shared.startAutoCache(for: song)
         }
     }
 
@@ -265,6 +295,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         playbackGeneration += 1
         flacPrepareTask?.cancel()
         flacPrepareTask = nil
+        autoCacheTask?.cancel()
+        autoCacheTask = nil
         if let tempUrl = ephemeralLocalUrl {
             try? FileManager.default.removeItem(at: tempUrl)
             ephemeralLocalUrl = nil

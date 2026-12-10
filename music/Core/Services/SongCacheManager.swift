@@ -64,6 +64,8 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     
     private var cachedTracks: [String: CachedTrackInfo] = [:]
     private var downloadingSongIds: Set<String> = []
+    /// Song IDs whose in-flight download was triggered by playback rather than a user action.
+    private var autoCacheSongIds: Set<String> = []
     private var cachedCoverSafeIds: Set<String> = []
     
     private init() {
@@ -269,14 +271,24 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     }
     
     public func startAutoCache(for song: Song) {
-        enqueueDownload(for: song)
+        enqueueDownload(for: song, isAuto: true)
     }
 
     public func downloadSong(_ song: Song) {
-        enqueueDownload(for: song)
+        enqueueDownload(for: song, isAuto: false)
     }
 
-    private func enqueueDownload(for song: Song) {
+    /// Cancels an automatic (playback-triggered) cache job without touching an explicit
+    /// user-requested download for the same track. Used when skipping away from a song.
+    public func cancelAutoCaching(songId: String) {
+        lock.lock()
+        let isAuto = autoCacheSongIds.contains(songId)
+        lock.unlock()
+        guard isAuto else { return }
+        cancelCaching(songId: songId)
+    }
+
+    private func enqueueDownload(for song: Song, isAuto: Bool) {
         guard isEnabled else { return }
         guard let remoteId = song.remoteId, !remoteId.isEmpty else { return }
         guard !isSongCached(id: song.id) else { return }
@@ -285,6 +297,12 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         guard !downloadingSongIds.contains(song.id) else {
             lock.unlock()
             return
+        }
+        if isAuto {
+            autoCacheSongIds.insert(song.id)
+        } else {
+            // Explicit request wins: never let a later skip cancel it.
+            autoCacheSongIds.remove(song.id)
         }
         lock.unlock()
 
@@ -309,6 +327,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         let task = activeDownloadTasks.removeValue(forKey: songId)
         downloadingSongIds.remove(songId)
+        autoCacheSongIds.remove(songId)
         lock.unlock()
         
         task?.cancel()
@@ -345,6 +364,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         downloadingSongIds.remove(songId)
+        autoCacheSongIds.remove(songId)
         activeDownloadTasks.removeValue(forKey: songId)
     }
     

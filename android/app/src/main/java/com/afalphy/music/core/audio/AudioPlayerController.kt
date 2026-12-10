@@ -70,6 +70,14 @@ class AudioPlayerController(
     private var tickerJob: Job? = null
     private var scrobbledCurrentSong = false
 
+    /** Delayed auto-cache job: enqueued only after the user has actually listened for a while. */
+    private var autoCacheJob: Job? = null
+
+    private companion object {
+        /** How long a remote track must play before its background cache download is enqueued. */
+        const val AUTO_CACHE_DELAY_MS = 15_000L
+    }
+
     init {
         initializeController()
     }
@@ -96,6 +104,14 @@ class AudioPlayerController(
     }
 
     private fun loadAndPlay(song: Song) {
+        // Skipping away from a track makes its pending/auto cache attempt pointless. Explicit
+        // user-requested downloads are exempt, so cancelAutoDownload only drops auto jobs.
+        autoCacheJob?.cancel()
+        autoCacheJob = null
+        _currentSong.value?.let { previous ->
+            if (previous.id != song.id) cacheManager.cancelAutoDownload(previous.id)
+        }
+
         _currentSong.value = song
         _playbackStatus.value = PlaybackStatus.LOADING
         _currentPositionMs.value = 0L
@@ -133,8 +149,9 @@ class AudioPlayerController(
                 _errorMessage.value = "Could not resolve stream URL"
                 return
             }
-            // Trigger automatic background caching if enabled
-            cacheManager.startDownload(song)
+            // Trigger background caching only after a sustained listen, so rapid skips
+            // do not spawn wasted downloads that compete with the stream.
+            scheduleAutoCache(song)
             Uri.parse(streamUrl)
         }
 
@@ -159,6 +176,23 @@ class AudioPlayerController(
         }
 
         startTicker()
+    }
+
+    /**
+     * Enqueues a background cache download only after [AUTO_CACHE_DELAY_MS] of active
+     * playback, so skip-spamming a list does not start dozens of doomed downloads that
+     * steal bandwidth from the stream being played.
+     */
+    private fun scheduleAutoCache(song: Song) {
+        autoCacheJob?.cancel()
+        if (!cacheManager.isEnabled) return
+        autoCacheJob = scope.launch {
+            delay(AUTO_CACHE_DELAY_MS)
+            // Give up if the user skipped, paused, or playback errored in the meantime.
+            if (_currentSong.value?.id != song.id) return@launch
+            if (_playbackStatus.value != PlaybackStatus.PLAYING) return@launch
+            cacheManager.startAutoDownload(song)
+        }
     }
 
     fun togglePlayPause() {
@@ -348,6 +382,7 @@ class AudioPlayerController(
 
     fun release() {
         tickerJob?.cancel()
+        autoCacheJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
     }
 }
