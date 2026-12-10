@@ -34,17 +34,48 @@ object StreamCache {
     @Volatile
     private var cache: SimpleCache? = null
 
-    fun get(context: Context): SimpleCache {
+    /** The cache failed to open and must not be used again; playback falls back to plain streaming. */
+    @Volatile
+    private var unavailable = false
+
+    /**
+     * Opens the cache, or returns null if it cannot be opened (e.g. a corrupt or orphaned data directory).
+     * Opening it must never crash the playback service: the app still streams normally without caching.
+     */
+    fun get(context: Context): SimpleCache? {
         cache?.let { return it }
+        if (unavailable) return null
         synchronized(this) {
             cache?.let { return it }
+            if (unavailable) return null
             val appContext = context.applicationContext
-            val dir = File(appContext.cacheDir, "StreamCache").apply { mkdirs() }
-            return SimpleCache(
-                dir,
-                LeastRecentlyUsedCacheEvictor(MAX_BYTES),
-                StandaloneDatabaseProvider(appContext)
-            ).also { cache = it }
+            val dir = File(appContext.cacheDir, "StreamCache")
+            return try {
+                dir.mkdirs()
+                SimpleCache(
+                    dir,
+                    LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+                    StandaloneDatabaseProvider(appContext)
+                ).also { cache = it }
+            } catch (e: Exception) {
+                // Start from an empty cache once; if that also fails, stay disabled for this process.
+                cache = null
+                if (!runCatching { dir.deleteRecursively() }.getOrDefault(false)) {
+                    unavailable = true
+                    return null
+                }
+                runCatching {
+                    dir.mkdirs()
+                    SimpleCache(
+                        dir,
+                        LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+                        StandaloneDatabaseProvider(appContext)
+                    ).also { cache = it }
+                }.onFailure {
+                    unavailable = true
+                    android.util.Log.e("StreamCache", "Stream cache unavailable, caching disabled", it)
+                }.getOrNull()
+            }
         }
     }
 
@@ -53,9 +84,13 @@ object StreamCache {
         dataSpec.key ?: dataSpec.uri.getQueryParameter("id") ?: dataSpec.uri.toString()
     }
 
-    private fun cacheDataSourceFactory(context: Context, flags: Int): CacheDataSource.Factory =
+    private fun cacheDataSourceFactory(
+        context: Context,
+        cache: SimpleCache,
+        flags: Int
+    ): CacheDataSource.Factory =
         CacheDataSource.Factory()
-            .setCache(get(context))
+            .setCache(cache)
             .setCacheKeyFactory(keyFactory)
             .setUpstreamDataSourceFactory(
                 DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -69,48 +104,61 @@ object StreamCache {
     fun playbackDataSourceFactory(context: Context, isCachingEnabled: () -> Boolean): DataSource.Factory {
         val appContext = context.applicationContext
         // No FLAG_BLOCK_ON_CACHE: playback must never wait for a background writer.
-        val cached = cacheDataSourceFactory(appContext, CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val cached = get(appContext)?.let {
+            cacheDataSourceFactory(appContext, it, CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        }
         val plain = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val http = DataSource.Factory {
-            if (isCachingEnabled()) cached.createDataSource() else plain.createDataSource()
+            val caching = cached
+            if (caching != null && isCachingEnabled()) {
+                caching.createDataSource()
+            } else {
+                plain.createDataSource()
+            }
         }
         return DefaultDataSource.Factory(appContext, http)
     }
 
     /** Data source for [androidx.media3.datasource.cache.CacheWriter] finishing a track in the background. */
-    fun writerDataSource(context: Context): CacheDataSource =
-        cacheDataSourceFactory(
+    fun writerDataSource(context: Context): CacheDataSource? {
+        val cache = get(context) ?: return null
+        return cacheDataSourceFactory(
             context,
+            cache,
             CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR or CacheDataSource.FLAG_BLOCK_ON_CACHE
         ).createDataSource()
+    }
 
     fun dataSpec(streamUrl: String, songId: String): DataSpec =
         DataSpec.Builder().setUri(Uri.parse(streamUrl)).setKey(songId).build()
 
     /** Total length of the track as reported by the server, or null if no request has resolved it yet. */
     fun contentLength(context: Context, songId: String): Long? {
-        val length = ContentMetadata.getContentLength(get(context).getContentMetadata(songId))
+        val cache = get(context) ?: return null
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(songId))
         return length.takeIf { it != C.LENGTH_UNSET.toLong() && it > 0 }
     }
 
     /** 0.0..1.0 share of the track that is on disk, or null if the length is not known yet. */
     fun cachedFraction(context: Context, songId: String): Double? {
         val length = contentLength(context, songId) ?: return null
-        val cached = get(context).getCachedBytes(songId, 0, length)
+        val cache = get(context) ?: return null
+        val cached = runCatching { cache.getCachedBytes(songId, 0, length) }.getOrNull() ?: return null
         return (cached.toDouble() / length).coerceIn(0.0, 1.0)
     }
 
     fun isFullyCached(context: Context, songId: String): Boolean {
         val length = contentLength(context, songId) ?: return false
-        return get(context).isCached(songId, 0, length)
+        val cache = get(context) ?: return false
+        return runCatching { cache.isCached(songId, 0, length) }.getOrDefault(false)
     }
 
     fun remove(context: Context, songId: String) {
-        runCatching { get(context).removeResource(songId) }
+        get(context)?.let { runCatching { it.removeResource(songId) } }
     }
 
     fun clear(context: Context) {
-        val c: Cache = get(context)
+        val c: Cache = get(context) ?: return
         runCatching { c.keys.toList().forEach { c.removeResource(it) } }
     }
 }

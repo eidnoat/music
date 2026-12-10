@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.CacheWriter
 import com.afalphy.music.data.api.NavidromeClient
 import com.afalphy.music.model.Song
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,13 @@ class SongCacheManager(
     private val context: Context,
     private val navidromeClient: NavidromeClient
 ) {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    // Uncaught exceptions in any of the jobs below are logged instead of crashing the process; caching
+    // must never be able to take the app down.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            android.util.Log.e("SongCacheManager", "Cache job failed", e)
+        }
+    )
     private val cacheDir = File(context.cacheDir, "AudioCache").apply { mkdirs() }
     private val indexFile = File(context.filesDir, "audio_cache_index.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -255,8 +262,9 @@ class SongCacheManager(
             downloadSemaphore.withPermit {
                 try {
                     val streamUrl = navidromeClient.getStreamUrl(song.id) ?: return@withPermit
+                    val writerDataSource = StreamCache.writerDataSource(context) ?: return@withPermit
                     val writer = CacheWriter(
-                        StreamCache.writerDataSource(context),
+                        writerDataSource,
                         StreamCache.dataSpec(streamUrl, song.id),
                         null
                     ) { requestLength, bytesCached, _ ->
@@ -289,7 +297,7 @@ class SongCacheManager(
     private suspend fun copyStreamCacheToFile(song: Song): Boolean = withContext(Dispatchers.IO) {
         if (isSongCached(song.id)) return@withContext false
         val length = StreamCache.contentLength(context, song.id) ?: return@withContext false
-        val streamCache = StreamCache.get(context)
+        val streamCache = StreamCache.get(context) ?: return@withContext false
         if (!streamCache.isCached(song.id, 0, length)) return@withContext false
 
         val tempFile = File(cacheDir, "${song.id}.tmp")
@@ -302,6 +310,8 @@ class SongCacheManager(
                     if (!span.isCached) continue
                     if (span.position + span.length <= written) continue
                     if (span.position > written) break // gap: not actually complete
+                    // Only this span's own bytes: the file may hold just the span, or several spans.
+                    var remaining = span.position + span.length - written
                     FileInputStream(file).use { input ->
                         var toSkip = written - span.position
                         while (toSkip > 0) {
@@ -310,9 +320,11 @@ class SongCacheManager(
                             toSkip -= skipped
                         }
                         var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
+                        while (remaining > 0 && input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                .also { read = it } != -1) {
                             output.write(buffer, 0, read)
                             written += read
+                            remaining -= read
                         }
                     }
                 }
