@@ -16,11 +16,14 @@ import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
-import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.upstream.Allocator
 import java.io.File
 
 /**
@@ -179,36 +182,37 @@ class StreamCachingLoadControl(
     private val wantsFullBuffer: () -> Boolean
 ) : LoadControl {
 
-    // Every method is forwarded explicitly: in media3 1.4.1 the interface defaults throw
-    // "not implemented" (e.g. getBackBufferDurationUs), and Kotlin's `by delegate` does not
-    // forward them, which crashes ExoPlayer's constructor.
+    // Forward the PlayerId-based overloads explicitly: Kotlin's `by delegate` resolves to the
+    // deprecated no-arg overloads, whose media3 1.4.1 defaults throw IllegalStateException.
 
-    override fun onPrepared(parameters: LoadControl.Parameters) = delegate.onPrepared(parameters)
+    override fun onPrepared(playerId: PlayerId) = delegate.onPrepared(playerId)
 
     override fun onTracksSelected(
-        parameters: LoadControl.Parameters,
-        renderers: Array<out ExoPlayer>,
+        playerId: PlayerId,
+        timeline: Timeline,
+        mediaPeriodId: MediaPeriodId,
+        renderers: Array<out Renderer>,
         trackGroups: TrackGroupArray,
         trackSelections: Array<out ExoTrackSelection>
-    ) = delegate.onTracksSelected(parameters, renderers, trackGroups, trackSelections)
+    ) = delegate.onTracksSelected(playerId, timeline, mediaPeriodId, renderers, trackGroups, trackSelections)
 
-    override fun onStopped() = delegate.onStopped()
+    override fun onStopped(playerId: PlayerId) = delegate.onStopped(playerId)
 
-    override fun onReleased() = delegate.onReleased()
+    override fun onReleased(playerId: PlayerId) = delegate.onReleased(playerId)
 
-    override fun getAllocator(): DefaultAllocator = delegate.allocator
+    override fun getAllocator(): Allocator = delegate.allocator
 
-    override fun getBackBufferDurationUs(): Long = delegate.backBufferDurationUs
+    override fun getBackBufferDurationUs(playerId: PlayerId): Long = delegate.getBackBufferDurationUs(playerId)
 
-    override fun retainBackBufferFromKeyframe(): Boolean = delegate.retainBackBufferFromKeyframe()
+    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
+        delegate.retainBackBufferFromKeyframe(playerId)
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         // Always consult the delegate: it keeps internal hysteresis state.
         val stockDecision = delegate.shouldContinueLoading(parameters)
         if (stockDecision) return true
         // Read through this class: `delegate` is typed as LoadControl and the interface default throws.
-        val allocator = getAllocator()
-        return wantsFullBuffer() && allocator.totalBytesAllocated < MAX_BUFFERED_BYTES
+        return wantsFullBuffer() && getAllocator().totalBytesAllocated < MAX_BUFFERED_BYTES
     }
 
     private companion object {
