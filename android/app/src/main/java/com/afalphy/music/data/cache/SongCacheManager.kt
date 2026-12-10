@@ -66,16 +66,16 @@ class SongCacheManager(
 
     var isEnabled: Boolean = true
     var maxSizeGB: Int = 5
+        set(value) {
+            field = value.coerceIn(1, 20)
+            scope.launch { evictOldestIfNeeded() }
+        }
 
     /**
      * When true, automatic (playback-triggered) cache downloads only run on unmetered
      * networks. Explicit user requests via [startDownload] bypass this gate.
      */
     var wifiOnlyDownloads: Boolean = false
-        set(value) {
-            field = value.coerceIn(1, 20)
-            scope.launch { evictOldestIfNeeded() }
-        }
 
     init {
         loadIndex()
