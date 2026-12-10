@@ -319,9 +319,11 @@ class SongCacheManager(
                             if (skipped <= 0) break
                             toSkip -= skipped
                         }
-                        var read: Int
-                        while (remaining > 0 && input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                                .also { read = it } != -1) {
+                        while (true) {
+                            val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                            if (toRead <= 0) break
+                            val read = input.read(buffer, 0, toRead)
+                            if (read <= 0) break
                             output.write(buffer, 0, read)
                             written += read
                             remaining -= read
