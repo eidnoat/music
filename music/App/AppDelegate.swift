@@ -24,6 +24,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     public func configureMainWindow(_ window: NSWindow) {
         window.animationBehavior = .none
+        window.titlebarAppearsTransparent = false
         guard !(window.delegate is MainWindowDelegateProxy) else { return }
         let proxy = MainWindowDelegateProxy(
             originalDelegate: window.delegate,

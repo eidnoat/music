@@ -133,8 +133,8 @@ class AudioPlayerController(
                 _errorMessage.value = "Could not resolve stream URL"
                 return
             }
-            // Trigger automatic background caching if enabled
-            cacheManager.startDownload(song)
+            // Stream-while-caching via ExoPlayer SimpleCache + CacheDataSource (no separate download stream)
+            cacheManager.registerStreamCacheListener(song.id)
             Uri.parse(streamUrl)
         }
 
@@ -148,6 +148,7 @@ class AudioPlayerController(
 
         val mediaItem = MediaItem.Builder()
             .setMediaId(song.id)
+            .setCustomCacheKey(song.id)
             .setUri(audioUri)
             .setMediaMetadata(mediaMetadata)
             .build()

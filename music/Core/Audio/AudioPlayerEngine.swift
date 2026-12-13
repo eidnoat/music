@@ -53,6 +53,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
     #endif
     private var loadingTimeoutTask: Task<Void, Never>?
     private let playbackLoadingTimeout: TimeInterval = 12.0
+    private var autoCachePendingSong: Song?
+    private var autoCacheTriggeredForCurrentSong = false
+    private var stablePlayingAccumulatedTime: TimeInterval = 0
+    private var lastTimeObserverUptime: TimeInterval?
+    private let autoCacheDelaySeconds: TimeInterval = 10.0
     @Published public var errorMessage: String? = nil
     
     private init() {
@@ -135,6 +140,11 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         timeControlObservation = nil
         resetPlaybackPreparationState()
         self.errorMessage = nil
+        
+        // Cancel any unfinished automatic caching from the outgoing track (manual downloads are preserved)
+        if let previousSong = self.currentSong, previousSong.id != song.id {
+            SongCacheManager.shared.cancelAutoCaching(songId: previousSong.id)
+        }
         
         // Before unloading outgoing song, commit play count if it met completion threshold
         if !self.scrobbledCurrentSong,
@@ -233,8 +243,8 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 shouldPlay: true
             )
 
-            if SongCacheManager.shared.isEnabled {
-                SongCacheManager.shared.startAutoCache(for: song)
+            if SongCacheManager.shared.isEnabled && SongCacheManager.shared.canAutoCacheOnCurrentNetwork {
+                self.autoCachePendingSong = song
             } else if mayBeFLAC, let remoteId = song.remoteId {
                 startEphemeralFLACConversion(for: song, remoteId: remoteId, fallbackStreamUrl: url)
             }
@@ -273,6 +283,10 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         didSeekOnRemoteFLAC = false
         shouldPlayAfterPreparation = false
         pendingInitialSeekTime = nil
+        autoCachePendingSong = nil
+        autoCacheTriggeredForCurrentSong = false
+        stablePlayingAccumulatedTime = 0
+        lastTimeObserverUptime = nil
     }
 
     private func attachAndStartPlayerItem(
@@ -709,6 +723,13 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 return
             } else {
                 self.didSeekOnRemoteFLAC = true
+                if !self.autoCacheTriggeredForCurrentSong,
+                   let pendingSong = self.autoCachePendingSong,
+                   pendingSong.id == self.currentSong?.id {
+                    self.autoCacheTriggeredForCurrentSong = true
+                    self.autoCachePendingSong = nil
+                    SongCacheManager.shared.startAutoCache(for: pendingSong)
+                }
             }
         }
 
@@ -813,6 +834,7 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                 self.currentTime = seconds
                 self.updateLyricsActiveIndex()
             }
+            self.advanceStablePlaybackForAutoCacheIfNeeded()
             
             if let itemDuration = self.player.currentItem?.duration {
                 let durSeconds = CMTimeGetSeconds(itemDuration)
@@ -827,6 +849,42 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
                     self.triggerScrobbleAndPlayCount()
                 }
             }
+        }
+    }
+
+    private func advanceStablePlaybackForAutoCacheIfNeeded() {
+        guard !autoCacheTriggeredForCurrentSong,
+              let pendingSong = autoCachePendingSong,
+              pendingSong.id == currentSong?.id else {
+            lastTimeObserverUptime = nil
+            return
+        }
+
+        // Only count time when AVPlayer is actively playing rather than buffering/stalled.
+        guard player.timeControlStatus == .playing else {
+            lastTimeObserverUptime = nil
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastTimeObserverUptime {
+            let delta = min(max(0, now - last), 0.5)
+            stablePlayingAccumulatedTime += delta
+        }
+        lastTimeObserverUptime = now
+
+        let threshold: TimeInterval
+        if pendingSong.duration > 0 && pendingSong.duration < autoCacheDelaySeconds {
+            threshold = max(pendingSong.duration * 0.8, 1.0)
+        } else {
+            threshold = autoCacheDelaySeconds
+        }
+
+        if stablePlayingAccumulatedTime >= threshold {
+            autoCacheTriggeredForCurrentSong = true
+            autoCachePendingSong = nil
+            lastTimeObserverUptime = nil
+            SongCacheManager.shared.startAutoCache(for: pendingSong)
         }
     }
     
@@ -872,6 +930,9 @@ public final class AudioPlayerEngine: ObservableObject, @unchecked Sendable {
         #if os(iOS)
         self.wasPlayingBeforeInterruption = false
         #endif
+        if let song = self.currentSong {
+            SongCacheManager.shared.cancelAutoCaching(songId: song.id)
+        }
         cancelLoadingTimeout()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil

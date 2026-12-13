@@ -738,7 +738,7 @@ public struct SongListView: View {
                     #endif
                 } else {
                     Button("Cache Track") {
-                        SongCacheManager.shared.startAutoCache(for: song)
+                        SongCacheManager.shared.downloadSong(song)
                     }
                 }
             } else {
@@ -756,7 +756,7 @@ public struct SongListView: View {
                     Divider()
                     Button("Cache Selected Tracks (\(selectedSongs.count))") {
                         for s in selectedSongs {
-                            SongCacheManager.shared.startAutoCache(for: s)
+                            SongCacheManager.shared.downloadSong(s)
                         }
                     }
                     Button("Remove Selected from Cache") {

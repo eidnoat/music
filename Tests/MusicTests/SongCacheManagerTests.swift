@@ -143,4 +143,25 @@ final class SongCacheManagerTests: XCTestCase {
         // Restore
         manager.isEnabled = originalEnabled
     }
+
+    func testCancelAutoCachingPreservesManualStateAndCleansUp() {
+        let manager = SongCacheManager.shared
+        let testId = "manual_vs_auto_test_id"
+        XCTAssertFalse(manager.isManualDownload(id: testId))
+        manager.cancelAutoCaching(songId: testId)
+        XCTAssertFalse(manager.isDownloading(id: testId))
+        XCTAssertFalse(manager.downloadingIds.contains(testId))
+    }
+
+    #if os(iOS)
+    func testWifiOnlyAutoCacheTogglePersistence() {
+        let manager = SongCacheManager.shared
+        let original = manager.wifiOnlyAutoCache
+        manager.wifiOnlyAutoCache = true
+        XCTAssertTrue(manager.wifiOnlyAutoCache)
+        manager.wifiOnlyAutoCache = false
+        XCTAssertFalse(manager.wifiOnlyAutoCache)
+        manager.wifiOnlyAutoCache = original
+    }
+    #endif
 }

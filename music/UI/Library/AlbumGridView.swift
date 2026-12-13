@@ -406,7 +406,7 @@ public struct AlbumDetailView: View {
                 }
             } else {
                 Button {
-                    cacheManager.startAutoCache(for: song)
+                    cacheManager.downloadSong(song)
                 } label: {
                     Label("Download", systemImage: "arrow.down.circle")
                 }

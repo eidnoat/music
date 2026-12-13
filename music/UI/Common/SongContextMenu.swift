@@ -40,7 +40,7 @@ public struct SongContextMenu: View {
             }
         } else {
             Button {
-                cacheManager.startAutoCache(for: song)
+                cacheManager.downloadSong(song)
             } label: {
                 Label("Cache Track", systemImage: "arrow.down.circle")
             }

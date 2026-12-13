@@ -88,6 +88,8 @@ public struct MainView: View {
                 )
             }
             .navigationSplitViewColumnWidth(min: 600, ideal: 860)
+            .toolbarBackground(Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
+            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
             .toolbar {
                 ToolbarItem {
                     Spacer()

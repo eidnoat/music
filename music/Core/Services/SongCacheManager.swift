@@ -1,5 +1,13 @@
 import Foundation
 import Combine
+#if os(iOS)
+import Network
+#endif
+
+public enum CacheRequestSource: Sendable {
+    case auto
+    case manual
+}
 
 public struct CachedTrackInfo: Codable, Identifiable, Sendable {
     public let id: String
@@ -17,6 +25,9 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     private let ioQueue = DispatchQueue(label: "com.music.cache.io", qos: .utility)
     private let enabledKey = "music.cache.enabled"
     private let maxSizeKey = "music.cache.max_size_gb"
+    #if os(iOS)
+    private let wifiOnlyAutoCacheKey = "music.cache.wifi_only_auto"
+    #endif
     private let indexFileName = "audio_cache_index.json"
     private let cacheFolder = "AudioCache"
     
@@ -30,6 +41,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
     }()
     
     private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
+    private var downloadSources: [String: CacheRequestSource] = [:]
     private var activeUpgradeTasks: [String: Task<URL, Never>] = [:]
     private let downloadLimiter = DownloadLimiter(limit: 3)
 
@@ -44,6 +56,17 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
             UserDefaults.standard.set(isEnabled, forKey: enabledKey)
         }
     }
+
+    #if os(iOS)
+    @Published public var wifiOnlyAutoCache: Bool {
+        didSet {
+            UserDefaults.standard.set(wifiOnlyAutoCache, forKey: wifiOnlyAutoCacheKey)
+        }
+    }
+    private let networkMonitor = NWPathMonitor()
+    private let networkMonitorQueue = DispatchQueue(label: "com.music.cache.network", qos: .utility)
+    private var isOnWiFiOrWired: Bool = true
+    #endif
     
     @Published public var maxSizeGB: Int {
         didSet {
@@ -88,6 +111,18 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         
         self.isEnabled = savedEnabled
         self.maxSizeGB = max(1, min(20, savedSize))
+        #if os(iOS)
+        self.wifiOnlyAutoCache = (UserDefaults.standard.object(forKey: wifiOnlyAutoCacheKey) as? Bool) ?? false
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let allowed = path.status == .satisfied &&
+                (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+            self.lock.lock()
+            self.isOnWiFiOrWired = allowed
+            self.lock.unlock()
+        }
+        networkMonitor.start(queue: networkMonitorQueue)
+        #endif
         
         loadIndex()
     }
@@ -268,24 +303,48 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         }
     }
     
+    public var canAutoCacheOnCurrentNetwork: Bool {
+        #if os(iOS)
+        lock.lock()
+        let wifiOnly = wifiOnlyAutoCache
+        let onWifi = isOnWiFiOrWired
+        lock.unlock()
+        return !wifiOnly || onWifi
+        #else
+        return true
+        #endif
+    }
+
+    public func isManualDownload(id: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return downloadSources[id] == .manual
+    }
+
     public func startAutoCache(for song: Song) {
-        enqueueDownload(for: song)
+        guard canAutoCacheOnCurrentNetwork else { return }
+        enqueueDownload(for: song, source: .auto)
     }
 
     public func downloadSong(_ song: Song) {
-        enqueueDownload(for: song)
+        enqueueDownload(for: song, source: .manual)
     }
 
-    private func enqueueDownload(for song: Song) {
+    private func enqueueDownload(for song: Song, source: CacheRequestSource) {
         guard isEnabled else { return }
         guard let remoteId = song.remoteId, !remoteId.isEmpty else { return }
         guard !isSongCached(id: song.id) else { return }
 
         lock.lock()
-        guard !downloadingSongIds.contains(song.id) else {
+        if downloadingSongIds.contains(song.id) || activeDownloadTasks[song.id] != nil {
+            // Upgrade an active auto-cache task to manual so track switching won't cancel it.
+            if source == .manual {
+                downloadSources[song.id] = .manual
+            }
             lock.unlock()
             return
         }
+        downloadSources[song.id] = source
         lock.unlock()
 
         let limiter = downloadLimiter
@@ -304,10 +363,32 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         activeDownloadTasks[song.id] = task
         lock.unlock()
     }
+
+    /// Cancels an in-flight download only if it was initiated by automatic playback caching.
+    /// Manual user downloads are preserved across track changes.
+    public func cancelAutoCaching(songId: String) {
+        lock.lock()
+        guard downloadSources[songId] == .auto else {
+            lock.unlock()
+            return
+        }
+        let task = activeDownloadTasks.removeValue(forKey: songId)
+        downloadSources.removeValue(forKey: songId)
+        downloadingSongIds.remove(songId)
+        lock.unlock()
+
+        task?.cancel()
+
+        DispatchQueue.main.async { [weak self] in
+            self?.downloadingIds.remove(songId)
+            self?.downloadProgress.removeValue(forKey: songId)
+        }
+    }
     
     public func cancelCaching(songId: String) {
         lock.lock()
         let task = activeDownloadTasks.removeValue(forKey: songId)
+        downloadSources.removeValue(forKey: songId)
         downloadingSongIds.remove(songId)
         lock.unlock()
         
@@ -346,6 +427,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         defer { lock.unlock() }
         downloadingSongIds.remove(songId)
         activeDownloadTasks.removeValue(forKey: songId)
+        downloadSources.removeValue(forKey: songId)
     }
     
     private func commitCachedTrack(song: Song, fileName: String, fileSize: Int64) -> (updatedSize: Int64, updatedCount: Int, snapshot: [CachedTrackInfo]) {
@@ -678,6 +760,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         let safeId = safeIdentifier(for: id)
         lock.lock()
         let downloadTask = activeDownloadTasks.removeValue(forKey: id)
+        downloadSources.removeValue(forKey: id)
         let upgradeTask = activeUpgradeTasks.removeValue(forKey: id)
         downloadingSongIds.remove(id)
         cachedCoverSafeIds.remove(safeId)
@@ -726,6 +809,7 @@ public final class SongCacheManager: ObservableObject, @unchecked Sendable {
         let tasks = Array(activeDownloadTasks.values)
         let upgradeTasks = Array(activeUpgradeTasks.values)
         activeDownloadTasks.removeAll()
+        downloadSources.removeAll()
         activeUpgradeTasks.removeAll()
         cachedTracks.removeAll()
         downloadingSongIds.removeAll()
