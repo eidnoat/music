@@ -250,7 +250,7 @@ class SongCacheManager(
                         ?: return@withPermit
 
                     val request = Request.Builder().url(downloadUrl).build()
-                    val ext = normalizeExtension(song.contentType, song.suffix)
+                    val ext = normalizeExtension(song.contentType)
                     val tempFile = File(cacheDir, "${song.id}.tmp")
                     val targetFile = File(cacheDir, "${song.id}.$ext")
 
@@ -306,10 +306,8 @@ class SongCacheManager(
         activeJobs[song.id] = job
     }
 
-    private fun normalizeExtension(contentType: String?, suffix: String?): String {
-        val raw = suffix?.lowercase()?.trim()
-            ?: contentType?.substringAfterLast('/', "mp3")?.lowercase()?.trim()
-            ?: "mp3"
+    private fun normalizeExtension(contentType: String?): String {
+        val raw = contentType?.substringAfterLast('/', "mp3")?.lowercase()?.trim() ?: "mp3"
         return when (raw) {
             "mpeg" -> "mp3"
             "x-flac" -> "flac"
