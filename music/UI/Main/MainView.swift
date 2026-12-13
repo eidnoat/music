@@ -62,6 +62,7 @@ public struct MainView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 
                 // Optional Side Lyrics Panel
                 if showLyrics {
@@ -81,6 +82,7 @@ public struct MainView: View {
                 }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 
                 BottomPlayerBar(
                     showLyrics: $showLyrics,
@@ -88,8 +90,6 @@ public struct MainView: View {
                 )
             }
             .navigationSplitViewColumnWidth(min: 600, ideal: 860)
-            .toolbarBackground(Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
-            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
             .toolbar {
                 ToolbarItem {
                     Spacer()
