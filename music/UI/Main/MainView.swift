@@ -62,6 +62,7 @@ public struct MainView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 
                 // Optional Side Lyrics Panel
                 if showLyrics {
@@ -81,6 +82,7 @@ public struct MainView: View {
                 }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 
                 BottomPlayerBar(
                     showLyrics: $showLyrics,

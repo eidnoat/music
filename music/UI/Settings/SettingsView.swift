@@ -85,6 +85,15 @@ public struct SettingsView: View {
                     
                     if cacheManager.isEnabled {
                         VStack(alignment: .leading, spacing: 10) {
+                            #if os(iOS)
+                            Toggle("Auto-cache on Wi-Fi only", isOn: $cacheManager.wifiOnlyAutoCache)
+                                .toggleStyle(.switch)
+
+                            Text("When enabled, automatic caching during playback only runs on Wi-Fi. Manual downloads are not restricted.")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                            #endif
+
                             HStack {
                                 Text("Max Cache Size:")
                                     .font(.system(size: 13, weight: .medium))
