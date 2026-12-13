@@ -27,6 +27,7 @@ public struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .contentMargins(.top, 6, for: .scrollContent)
     }
 }
 #endif
