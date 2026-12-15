@@ -20,21 +20,16 @@ public struct MusicApp: App {
         #if os(macOS)
         // Main macOS Application Window
         Window("Music", id: AppDelegate.mainWindowID) {
-            MainView()
-                .frame(minWidth: 850, minHeight: 550)
-                .preferredColorScheme(themeManager.currentTheme.colorScheme)
-                .tint(Color.appleMusicRed)
-                .accentColor(Color.appleMusicRed)
-                .background(
-                    OpenWindowBridge(
-                        onRegister: { openAction in
-                            appDelegate.openMainWindowAction = openAction
-                        },
-                        onWindow: { window in
-                            appDelegate.configureMainWindow(window)
-                        }
-                    )
-                )
+            MainView(
+                onRegisterOpenWindow: { openAction in
+                    appDelegate.openMainWindowAction = openAction
+                },
+                onConfigureWindow: { window in
+                    appDelegate.configureMainWindow(window)
+                }
+            )
+            .preferredColorScheme(themeManager.currentTheme.colorScheme)
+            .tint(Color.appleMusicRed)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1080, height: 700)
@@ -62,49 +57,6 @@ public struct MusicApp: App {
 }
 
 #if os(macOS)
-private struct OpenWindowBridge: View {
-    @Environment(\.openWindow) private var openWindow
-    let onRegister: (@escaping @MainActor () -> Void) -> Void
-    let onWindow: @MainActor (NSWindow) -> Void
-    
-    var body: some View {
-        MainWindowAccessor(onWindow: onWindow)
-            .frame(width: 0, height: 0)
-            .onAppear {
-                let action = openWindow
-                onRegister {
-                    action(id: AppDelegate.mainWindowID)
-                }
-            }
-    }
-}
-
-private struct MainWindowAccessor: NSViewRepresentable {
-    let onWindow: @MainActor (NSWindow) -> Void
-    
-    func makeNSView(context: Context) -> WindowObserverView {
-        let view = WindowObserverView()
-        view.onWindow = onWindow
-        return view
-    }
-    
-    func updateNSView(_ nsView: WindowObserverView, context: Context) {
-        nsView.onWindow = onWindow
-    }
-    
-    final class WindowObserverView: NSView {
-        var onWindow: (@MainActor (NSWindow) -> Void)?
-        
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window else { return }
-                self.onWindow?(window)
-            }
-        }
-    }
-}
-
 public struct PlaybackCommands: Commands {
     @ObservedObject var player = AudioPlayerEngine.shared
     

@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
 public struct MainView: View {
@@ -10,7 +11,16 @@ public struct MainView: View {
     @ObservedObject var storage = StorageManager.shared
     @State private var isRefreshing: Bool = false
     
-    public init() {}
+    private let onRegisterOpenWindow: ((@escaping @MainActor () -> Void) -> Void)?
+    private let onConfigureWindow: (@MainActor (NSWindow) -> Void)?
+    
+    public init(
+        onRegisterOpenWindow: ((@escaping @MainActor () -> Void) -> Void)? = nil,
+        onConfigureWindow: (@MainActor (NSWindow) -> Void)? = nil
+    ) {
+        self.onRegisterOpenWindow = onRegisterOpenWindow
+        self.onConfigureWindow = onConfigureWindow
+    }
     
     private let sidePanelWidth: CGFloat = 260
     
@@ -88,6 +98,14 @@ public struct MainView: View {
                     showLyrics: $showLyrics,
                     showQueue: $showQueue
                 )
+                .background {
+                    if onRegisterOpenWindow != nil || onConfigureWindow != nil {
+                        MainWindowBridge(
+                            onRegister: onRegisterOpenWindow,
+                            onWindow: onConfigureWindow
+                        )
+                    }
+                }
             }
             .navigationSplitViewColumnWidth(min: 600, ideal: 860)
             .toolbar {
@@ -253,6 +271,51 @@ public struct QueueSideView: View {
             let playing = (newStatus == .playing)
             if isPlaying != playing {
                 isPlaying = playing
+            }
+        }
+    }
+}
+
+private struct MainWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+    let onRegister: ((@escaping @MainActor () -> Void) -> Void)?
+    let onWindow: (@MainActor (NSWindow) -> Void)?
+    
+    var body: some View {
+        MainWindowAccessor(onWindow: onWindow)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                let action = openWindow
+                onRegister? {
+                    action(id: AppDelegate.mainWindowID)
+                }
+            }
+    }
+}
+
+private struct MainWindowAccessor: NSViewRepresentable {
+    let onWindow: (@MainActor (NSWindow) -> Void)?
+    
+    func makeNSView(context: Context) -> WindowObserverView {
+        let view = WindowObserverView()
+        view.onWindow = onWindow
+        return view
+    }
+    
+    func updateNSView(_ nsView: WindowObserverView, context: Context) {
+        nsView.onWindow = onWindow
+    }
+    
+    final class WindowObserverView: NSView {
+        var onWindow: (@MainActor (NSWindow) -> Void)?
+        
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.onWindow?(window)
             }
         }
     }

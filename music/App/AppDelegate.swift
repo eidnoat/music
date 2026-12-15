@@ -23,6 +23,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     
     @MainActor
     public func configureMainWindow(_ window: NSWindow) {
+        window.minSize = NSSize(width: 850, height: 550)
         window.animationBehavior = .none
         guard !(window.delegate is MainWindowDelegateProxy) else { return }
         let proxy = MainWindowDelegateProxy(
@@ -95,6 +96,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         
         ThemeManager.shared.apply()
         updateStatusItemVisibility()
+        Task { @MainActor [weak self] in
+            if let window = self?.mainWindow {
+                self?.configureMainWindow(window)
+            }
+        }
     }
     
     public func updateStatusItemVisibility() {
