@@ -4,7 +4,6 @@ public struct SettingsView: View {
     @ObservedObject var storage = StorageManager.shared
     @ObservedObject var themeManager = ThemeManager.shared
     @ObservedObject var cacheManager = SongCacheManager.shared
-    @AppStorage("music.settings.showMenuBarExtra") private var showMenuBarExtra: Bool = true
     @State private var showDisableCacheAlert = false
     @State private var showClearCacheAlert = false
     
@@ -33,29 +32,6 @@ public struct SettingsView: View {
                 }
                 
                 Divider()
-                
-                #if os(macOS)
-                // Section: General Settings
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("General")
-                        .font(.title3.bold())
-                    
-                    Toggle("Show status icon in macOS menu bar", isOn: Binding(
-                        get: { showMenuBarExtra },
-                        set: { newValue in
-                            showMenuBarExtra = newValue
-                            AppDelegate.shared?.updateStatusItemVisibility()
-                        }
-                    ))
-                    .toggleStyle(.switch)
-                    
-                    Text("When enabled, quickly view the current track and control playback from the menu bar.")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-                
-                Divider()
-                #endif
                 
                 // Section: Navidrome Server
                 NavidromeServerSection()

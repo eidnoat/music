@@ -18,7 +18,7 @@ public struct ArtistListView: View {
     
     #if os(macOS)
     public var body: some View {
-        NavigationSplitView {
+        HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 List(displayedArtists, selection: $nav.selectedArtist) { artist in
                     NavigationLink(value: artist) {
@@ -33,7 +33,8 @@ public struct ArtistListView: View {
                     }
                     .id(artist.id)
                 }
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
+                .listStyle(.sidebar)
+                .frame(width: 220)
                 .onAppear {
                     if let request = nav.artistScrollRequest {
                         proxy.scrollTo(request.artistId, anchor: .center)
@@ -50,12 +51,13 @@ public struct ArtistListView: View {
                     nav.artistScrollRequest = nil
                 }
             }
-        } detail: {
+            Divider()
             if let selected = nav.selectedArtist {
                 ArtistDetailView(artist: selected, songs: storage.songs(withIds: selected.songIds))
             } else {
                 Text("Select an artist from the left")
                     .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
