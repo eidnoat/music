@@ -6,8 +6,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public static private(set) var shared: AppDelegate?
     public static let mainWindowID = "main"
     
-    private var statusItem: NSStatusItem?
-    private var statusPopover: NSPopover?
     private var mainWindowDelegateProxy: MainWindowDelegateProxy?
     @MainActor public var openMainWindowAction: (@MainActor () -> Void)?
     
@@ -94,48 +92,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         
         ThemeManager.shared.apply()
-        updateStatusItemVisibility()
-    }
-    
-    public func updateStatusItemVisibility() {
-        let show = (UserDefaults.standard.object(forKey: "music.settings.showMenuBarExtra")
-            ?? UserDefaults.standard.object(forKey: "sylvakru.settings.showMenuBarExtra")) as? Bool ?? true
-        if show {
-            if statusItem == nil {
-                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-                if let button = item.button {
-                    button.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Music")
-                    button.target = self
-                    button.action = #selector(toggleStatusPopover(_:))
-                }
-                self.statusItem = item
-            }
-        } else {
-            if let item = statusItem {
-                NSStatusBar.system.removeStatusItem(item)
-                statusItem = nil
-            }
-            statusPopover?.close()
-        }
-    }
-    
-    @objc private func toggleStatusPopover(_ sender: AnyObject?) {
-        guard let button = statusItem?.button else { return }
-        if statusPopover == nil {
-            let popover = NSPopover()
-            popover.contentSize = NSSize(width: 260, height: 160)
-            popover.behavior = .transient
-            popover.contentViewController = NSHostingController(rootView: MenuBarView())
-            self.statusPopover = popover
-        }
-        if let popover = statusPopover {
-            if popover.isShown {
-                popover.performClose(sender)
-            } else {
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-                popover.contentViewController?.view.window?.makeKey()
-            }
-        }
     }
     
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
