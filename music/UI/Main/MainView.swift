@@ -23,17 +23,10 @@ public struct MainView: View {
                         Button {
                             refreshServerData()
                         } label: {
-                            if isRefreshing {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .symbolEffect(.rotate, options: .repeating, isActive: true)
-                                    .foregroundStyle(Color.appleMusicRed)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .symbolEffectsRemoved()
-                            }
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .symbolEffect(.rotate, options: .repeating, isActive: isRefreshing)
+                                .foregroundStyle(isRefreshing ? Color.appleMusicRed : Color.primary)
                         }
-                        .id(isRefreshing)
-                        .disabled(isRefreshing)
                         .keyboardShortcut("r", modifiers: .command)
                         .help(
                             !NavidromeClient.shared.hasValidCredentials
